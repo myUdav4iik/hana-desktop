@@ -10,7 +10,7 @@
 {#if raster}
 <img
   src="/logo.png"
-  alt="Opscape Logo"
+  alt="Hana Logo"
   class={`aspect-square ${className}`}
 />
 {:else}
