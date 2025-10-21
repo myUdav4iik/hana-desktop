@@ -169,7 +169,7 @@
   <!-- Titlebar -->
   <div class="select-none min-h-10 box-border text-sm flex">
     <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
-    <div class={isMac ? "w-[78px]" : "w-6"} data-tauri-drag-region></div>
+    <div class={isMac ? "w-[80px]" : "w-6"} data-tauri-drag-region></div>
 
     <!-- Tab bar with modular TabBar component -->
     <TabBar

@@ -21,12 +21,11 @@
     "icon": [
       
     ],
-    "resources": [
-      "resources/Assets.car"
-    ],
     "macOS": {
-      "minimumSystemVersion": "26.0"
-      
+      "minimumSystemVersion": "26.0",
+      "files": {
+        "Resources/Assets.car": "resources/Assets.car"
+      }
     }
   }
 }
