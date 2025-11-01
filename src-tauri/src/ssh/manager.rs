@@ -1,5 +1,5 @@
-use crate::ssh::types::*;
 use crate::ssh::connection::SSHConnection;
+use crate::ssh::types::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex, RwLock};
@@ -15,7 +15,7 @@ pub struct SSHManager {
 impl SSHManager {
     pub fn new() -> Self {
         let (event_sender, event_receiver) = mpsc::channel(100);
-        
+
         Self {
             connections: Arc::new(RwLock::new(HashMap::new())),
             connection_states: Arc::new(RwLock::new(HashMap::new())),
@@ -24,11 +24,20 @@ impl SSHManager {
         }
     }
 
-    pub async fn create_connection(&self, mut config: SSHConnectionConfig) -> Result<String, String> {
+    pub async fn create_connection(
+        &self,
+        mut config: SSHConnectionConfig,
+    ) -> Result<String, String> {
         // Validate configuration first
         config.validate().map_err(|errors| {
-            format!("Configuration validation failed: {}", 
-                errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", "))
+            format!(
+                "Configuration validation failed: {}",
+                errors
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         })?;
 
         // Generate ID if not provided
@@ -47,8 +56,11 @@ impl SSHManager {
         }
 
         // Create connection
-        let connection = Arc::new(SSHConnection::new(config.clone(), self.event_sender.clone()));
-        
+        let connection = Arc::new(SSHConnection::new(
+            config.clone(),
+            self.event_sender.clone(),
+        ));
+
         // Store connection
         {
             let mut connections = self.connections.write().await;
@@ -59,7 +71,7 @@ impl SSHManager {
         let connection_clone = connection.clone();
         let connection_id = config.id.clone();
         let states_clone = self.connection_states.clone();
-        
+
         tokio::spawn(async move {
             match connection_clone.connect().await {
                 Ok(()) => {
@@ -76,14 +88,16 @@ impl SSHManager {
                 }
             }
         });
-        
+
         Ok(config.id)
     }
 
     pub async fn connect_existing(&self, connection_id: &str) -> Result<(), String> {
         let connection = {
             let connections = self.connections.read().await;
-            connections.get(connection_id).cloned()
+            connections
+                .get(connection_id)
+                .cloned()
                 .ok_or_else(|| format!("Connection {} not found", connection_id))?
         };
 
@@ -117,7 +131,9 @@ impl SSHManager {
     pub async fn disconnect_connection(&self, connection_id: &str) -> Result<(), String> {
         let connection = {
             let connections = self.connections.read().await;
-            connections.get(connection_id).cloned()
+            connections
+                .get(connection_id)
+                .cloned()
                 .ok_or_else(|| format!("Connection {} not found", connection_id))?
         };
 
@@ -154,10 +170,10 @@ impl SSHManager {
         // Remove from both maps
         let mut connections = self.connections.write().await;
         let mut states = self.connection_states.write().await;
-        
+
         connections.remove(connection_id);
         states.remove(connection_id);
-        
+
         Ok(())
     }
 
@@ -185,7 +201,9 @@ impl SSHManager {
     }
 
     pub async fn send_event(&self, event: SSHEvent) -> Result<(), String> {
-        self.event_sender.send(event).await
+        self.event_sender
+            .send(event)
+            .await
             .map_err(|e| format!("Failed to send event: {}", e))
     }
 }

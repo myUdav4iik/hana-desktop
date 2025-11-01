@@ -97,7 +97,10 @@ impl SSHConnectionState {
 
     /// Checks if the connection is currently active (connected or connecting)
     pub fn is_active(&self) -> bool {
-        matches!(self.status, ConnectionStatus::Connected | ConnectionStatus::Connecting)
+        matches!(
+            self.status,
+            ConnectionStatus::Connected | ConnectionStatus::Connecting
+        )
     }
 
     /// Checks if the connection has an error
@@ -117,12 +120,18 @@ pub enum ConnectionStatus {
 impl ConnectionStatus {
     /// Returns true if the status represents an active connection
     pub fn is_active(&self) -> bool {
-        matches!(self, ConnectionStatus::Connected | ConnectionStatus::Connecting)
+        matches!(
+            self,
+            ConnectionStatus::Connected | ConnectionStatus::Connecting
+        )
     }
 
     /// Returns true if the status represents a terminal state (error or disconnected)
     pub fn is_terminal(&self) -> bool {
-        matches!(self, ConnectionStatus::Error | ConnectionStatus::Disconnected)
+        matches!(
+            self,
+            ConnectionStatus::Error | ConnectionStatus::Disconnected
+        )
     }
 
     /// Returns a human-readable description of the status
@@ -268,7 +277,8 @@ impl SSHConnectionConfig {
                 } else {
                     errors.push(ValidationError {
                         field: "private_key_path".to_string(),
-                        message: "Private key path is required for public key authentication".to_string(),
+                        message: "Private key path is required for public key authentication"
+                            .to_string(),
                     });
                 }
             }
@@ -298,21 +308,19 @@ impl SSHConnectionConfig {
         }
 
         // Check for valid characters and structure
-        hostname
-            .split('.')
-            .all(|label| {
-                !label.is_empty()
-                    && label.len() <= 63
-                    && label.chars().all(|c| c.is_alphanumeric() || c == '-')
-                    && !label.starts_with('-')
-                    && !label.ends_with('-')
-            })
+        hostname.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
     }
 
     /// Validates that the hostname and port combination is reachable
     pub fn validate_connectivity(&self) -> Result<(), ValidationError> {
         let address = format!("{}:{}", self.hostname, self.port);
-        
+
         match address.to_socket_addrs() {
             Ok(mut addrs) => {
                 if addrs.next().is_some() {
@@ -327,7 +335,7 @@ impl SSHConnectionConfig {
             Err(_) => Err(ValidationError {
                 field: "hostname".to_string(),
                 message: "Invalid hostname or port combination".to_string(),
-            })
+            }),
         }
     }
 
@@ -356,8 +364,7 @@ impl SSHConnectionConfig {
         Ok(config)
     }
 }
-#[cfg
-(test)]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -506,7 +513,7 @@ mod tests {
     #[test]
     fn test_connection_state_management() {
         let mut state = SSHConnectionState::new("test-id".to_string());
-        
+
         assert_eq!(state.id, "test-id");
         assert_eq!(state.status, ConnectionStatus::Disconnected);
         assert!(!state.is_active());

@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "opener:default",
@@ -12,6 +14,7 @@
     "core:window:allow-toggle-maximize",
     "deep-link:allow-get-current",
     "deep-link:default",
-    "deep-link:allow-register"
+    "deep-link:allow-register",
+    "store:default"
   ]
 }

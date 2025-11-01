@@ -1,12 +1,12 @@
-use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
 use std::sync::Arc;
+use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::Mutex;
 
-mod ssh;
 mod commands;
+mod ssh;
 
-use ssh::manager::SSHManager;
 use commands::ssh_commands::SSHManagerState;
+use ssh::manager::SSHManager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -17,7 +17,7 @@ fn platform() -> String {
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn run() {
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_store::Builder::new().build());
 
     #[cfg(desktop)]
     {
@@ -79,6 +79,7 @@ pub fn run() {
             commands::ssh_commands::close_ssh_channel,
             commands::ssh_commands::list_ssh_connections
         ])
+        .plugin(tauri_plugin_store::Builder::default().build())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

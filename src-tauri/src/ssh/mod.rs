@@ -1,9 +1,9 @@
-pub mod manager;
 pub mod connection;
-pub mod types;
+pub mod manager;
 pub mod terminal;
+pub mod types;
 
-pub use manager::SSHManager;
 pub use connection::SSHConnection;
+pub use manager::SSHManager;
 pub use terminal::TerminalSessionManager;
 pub use types::*;
