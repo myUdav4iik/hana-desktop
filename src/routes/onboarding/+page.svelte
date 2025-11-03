@@ -2,9 +2,16 @@
   import Logo from "../../components/ui/Logo.svelte";
   import Button from "../../components/ui/Button.svelte";
   import { goto } from "$app/navigation";
+  import { onMount, onDestroy } from "svelte";
+  import { startOAuthLogin, setupOAuthListeners, debugTriggerOAuthCallback, type UserInfo } from "$lib/auth";
 
   let currentStep = 0;
   let isTransitioning = false;
+  let isLoggingIn = false;
+  let loginError = "";
+  let cleanupListeners: (() => void) | null = null;
+  let showDebugInput = false;
+  let debugCallbackUrl = "";
 
   const steps = [
     {
@@ -54,6 +61,89 @@
   function skipOnboarding() {
     goto("/app");
   }
+
+  async function logIn() {
+    try {
+      isLoggingIn = true;
+      loginError = "";
+
+      // Start OAuth login flow - opens browser
+      await startOAuthLogin();
+
+      // The OAuth callback will be handled by the listeners
+    } catch (error) {
+      console.error("Failed to start login:", error);
+      loginError = error instanceof Error ? error.message : String(error);
+      isLoggingIn = false;
+    }
+  }
+
+  function handleOAuthSuccess(userInfo: UserInfo) {
+    console.log("[SUCCESS] OAuth login successful:", userInfo);
+    isLoggingIn = false;
+    loginError = "";
+
+    // Move to next step or go to app
+    nextStep();
+  }
+
+  function handleOAuthError(error: string) {
+    console.error("[ERROR] OAuth error:", error);
+    loginError = error;
+    isLoggingIn = false;
+  }
+
+  async function handleDebugCallback() {
+    if (!debugCallbackUrl.trim()) {
+      loginError = "Please enter a callback URL";
+      return;
+    }
+
+    try {
+      isLoggingIn = true;
+      loginError = "";
+      console.log("[DEBUG] Triggering debug callback with URL:", debugCallbackUrl);
+      await debugTriggerOAuthCallback(debugCallbackUrl);
+      console.log("[DEBUG] Debug callback command completed successfully");
+      // The OAuth callback will be handled by the listeners
+      debugCallbackUrl = "";
+    } catch (error) {
+      console.error("[ERROR] Failed to trigger debug callback:", error);
+      loginError = error instanceof Error ? error.message : String(error);
+      isLoggingIn = false;
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent) {
+    // Toggle debug input with Cmd+Shift+D (macOS) or Ctrl+Shift+D (Windows/Linux)
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'd') {
+      event.preventDefault();
+      showDebugInput = !showDebugInput;
+      if (!showDebugInput) {
+        debugCallbackUrl = "";
+      }
+    }
+  }
+
+  onMount(() => {
+    // Setup OAuth callback listeners
+    cleanupListeners = setupOAuthListeners(handleOAuthSuccess, handleOAuthError);
+
+    // Add keyboard shortcut listener
+    window.addEventListener('keydown', handleKeyDown);
+  });
+
+  onDestroy(() => {
+    // Cleanup listeners when component is destroyed
+    if (cleanupListeners) {
+      cleanupListeners();
+    }
+
+    // Remove keyboard shortcut listener (guard for SSR / environments without window)
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', handleKeyDown);
+    }
+  });
 </script>
 
 <style>
@@ -126,29 +216,60 @@
       </div>
     {:else if currentStep === 1}
       <div class="mt-8 w-full max-w-sm">
-        <!-- <div class="space-y-4">
-          <div class="flex flex-col gap-2">
-            <label for="email" class="text-sm font-medium">Email</label>
-            <input
-              id="email"
-              type="email"
-              placeholder="your@email.com"
-              class="px-4 py-2 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
+        {#if loginError}
+          <div class="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            {loginError}
           </div>
-          <div class="flex flex-col gap-2">
-            <label for="password" class="text-sm font-medium">Password</label>
-            <input
-              id="password"
-              type="password"
-              placeholder="••••••••"
-              class="px-4 py-2 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            />
+        {/if}
+
+        {#if isLoggingIn}
+          <div class="mb-4 p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400 text-sm">
+            Waiting for authorization in browser...
           </div>
-        </div> -->
+        {/if}
+
+        {#if showDebugInput}
+          <div class="mb-4 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
+            <div class="text-yellow-400 text-xs font-semibold mb-2">DEBUG MODE (Cmd+Shift+D to hide)</div>
+            <div class="text-xs text-yellow-400/80 mb-3">
+              Paste the callback URL from your browser (starts with hanassh:// or hanassh-dev://)
+            </div>
+            <input
+              type="text"
+              bind:value={debugCallbackUrl}
+              placeholder="hanassh-dev://callback?code=...&state=..."
+              class="w-full px-3 py-2 rounded bg-background border border-border text-sm mb-2"
+              onkeydown={(e) => {
+                if (e.key === 'Enter') {
+                  handleDebugCallback();
+                }
+              }}
+            />
+            <Button
+              variant="primary"
+              onClick={handleDebugCallback}
+              class="w-full text-sm"
+              disabled={isLoggingIn || !debugCallbackUrl.trim()}
+            >
+              Trigger Callback
+            </Button>
+          </div>
+        {:else}
+          <div class="mb-4 text-xs text-muted-foreground text-center">
+            Tip: Press Cmd+Shift+D to enable debug mode for manual callback
+          </div>
+        {/if}
+
         <div class="flex gap-4 items-center">
-          <Button variant="primary" onClick={nextStep} class="flex-1">Continue in browser</Button>
-          <Button variant="ghost" onClick={prevStep}>Back</Button>
+          <Button
+            variant="primary"
+            onClick={logIn}
+            class="flex-1"
+            disabled={isLoggingIn}
+          >
+            {isLoggingIn ? "Waiting for browser..." : "Continue in browser"}
+          </Button>
+          <Button variant="ghost" onClick={prevStep} disabled={isLoggingIn}>Back</Button>
         </div>
       </div>
     {:else if currentStep === 2}

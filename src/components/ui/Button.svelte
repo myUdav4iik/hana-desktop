@@ -9,15 +9,17 @@
     children,
     onClick = (event: MouseEvent ) => {},
     variant = "primary",
+    disabled = false,
     class: className = "",
   }: {
     children: any;
     onClick?: (event: MouseEvent) => void;
     variant?: keyof typeof variants;
+    disabled?: boolean;
     class?: string;
   } = $props();
 </script>
 
-<button class={`py-1 px-4 rounded-xl transition-colors ${variants[variant]} ${className}`} onclick={onClick}>
+<button class={`py-1 px-4 rounded-xl transition-colors ${variants[variant]} ${className}`} onclick={onClick} disabled={disabled}>
   {@render children()}
 </button>

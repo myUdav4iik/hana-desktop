@@ -1,11 +1,15 @@
 use std::sync::Arc;
-use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::Mutex;
 
 mod commands;
 mod ssh;
+mod oauth;
 
+use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
+use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -30,10 +34,74 @@ pub fn run() {
     builder = builder.plugin(tauri_plugin_deep_link::init());
 }
 
+fn handle_runtime_deep_link(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
+    // Handle the deep link URL as needed
+    for url in urls {
+        println!("Received deep link URL at runtime: {}", url);
+
+        // Check if this is an OAuth callback
+        if url.scheme() == "hanassh" || url.scheme() == "hanassh-dev" {
+            if url.host_str() == Some("callback") {
+                // Extract OAuth parameters
+                let query_pairs: std::collections::HashMap<String, String> = url
+                    .query_pairs()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect();
+
+                if let Some(code) = query_pairs.get("code") {
+                    let state = query_pairs.get("state").cloned().unwrap_or_default();
+
+                    // Emit event to frontend with OAuth callback data
+                    let _ = app.emit_to(
+                        tauri::EventTarget::app(),
+                        "oauth-callback",
+                        serde_json::json!({
+                            "code": code,
+                            "state": state
+                        })
+                    );
+                } else if let Some(error) = query_pairs.get("error") {
+                    let error_description = query_pairs
+                        .get("error_description")
+                        .cloned()
+                        .unwrap_or_else(|| "Unknown error".to_string());
+
+                    // Emit error event to frontend
+                    let _ = app.emit_to(
+                        tauri::EventTarget::app(),
+                        "oauth-error",
+                        serde_json::json!({
+                            "error": error,
+                            "error_description": error_description
+                        })
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[cfg(desktop)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
+            use tauri::Manager;
+
+            let start_urls = app.deep_link().get_current()?;
+            if let Some(urls) = start_urls {
+                // app was likely started by a deep link
+                println!("deep link URLs: {:?}", urls);
+            }
+
+            let app_handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                handle_runtime_deep_link(&app_handle, event.urls());
+            });
+
+            app.manage(Arc::new(Mutex::new(SSHManager::new())) as SSHManagerState);
+            app.manage(AuthState::new(OAuthConfig::load()));
+
             #[cfg(target_os = "macos")]
             let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Hana")
@@ -62,7 +130,6 @@ pub fn run() {
 
             Ok(())
         })
-        .manage(Arc::new(Mutex::new(SSHManager::new())) as SSHManagerState)
         .invoke_handler(tauri::generate_handler![
             platform,
             commands::ssh_commands::create_ssh_connection,
@@ -77,7 +144,15 @@ pub fn run() {
             commands::ssh_commands::send_terminal_input,
             commands::ssh_commands::resize_terminal,
             commands::ssh_commands::close_ssh_channel,
-            commands::ssh_commands::list_ssh_connections
+            commands::ssh_commands::list_ssh_connections,
+            commands::auth_commands::start_oauth_login,
+            commands::auth_commands::handle_oauth_callback,
+            commands::auth_commands::is_authenticated,
+            commands::auth_commands::get_user_info,
+            commands::auth_commands::refresh_token,
+            commands::auth_commands::logout,
+            commands::auth_commands::get_authorization_status,
+            commands::auth_commands::debug_trigger_oauth_callback
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .run(tauri::generate_context!())
