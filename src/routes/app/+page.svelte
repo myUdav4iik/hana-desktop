@@ -14,7 +14,6 @@
   });
 </script>
 
-<!-- Main container with Windows 11-style zoom out effect -->
 <div class="relative h-full overflow-hidden ">
 
   <!-- Content with zoom out + blur effect -->

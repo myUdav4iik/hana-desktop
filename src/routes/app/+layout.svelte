@@ -169,7 +169,7 @@
   <!-- Titlebar -->
   <div class="select-none min-h-10 box-border text-sm flex">
     <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
-    <div class={isMac ? "w-[80px]" : "w-6"} data-tauri-drag-region></div>
+    <div class={isMac ? "w-[80px]" : "w-[9px]"} data-tauri-drag-region></div>
 
     <!-- Tab bar with modular TabBar component -->
     <TabBar
@@ -182,22 +182,22 @@
 
     <!-- Window controls (Windows only) -->
     {#if !isMac}
-      <div class="ml-auto flex">
+      <div class="ml-auto mt-[2px] h-full mr-1 flex items-center gap-[1px]">
         <button
           onclick={() => appWindow.minimize()}
-          class="h-full w-10 hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
+          class="h-8 w-8 rounded-lg hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
         >
           <Minus size={16} />
         </button>
         <button
           onclick={() => appWindow.toggleMaximize()}
-          class="h-full w-10 hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
+          class="h-8 w-8 rounded-lg hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
         >
           <Maximize size={16} />
         </button>
         <button
           onclick={() => appWindow.close()}
-          class="h-full w-10 hover:bg-red-600/60 transition-colors flex justify-center items-center"
+          class="h-8 w-8 rounded-lg hover:bg-red-600/60 transition-colors flex justify-center items-center"
         >
           <X size={16} />
         </button>

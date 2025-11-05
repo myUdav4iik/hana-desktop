@@ -116,7 +116,7 @@
 
   function handleKeyDown(event: KeyboardEvent) {
     // Toggle debug input with Cmd+Shift+D (macOS) or Ctrl+Shift+D (Windows/Linux)
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'd') {
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'd') { // converting to lowercase for compatibility (WebKit uses lowercase while Chromium uses uppercase)
       event.preventDefault();
       showDebugInput = !showDebugInput;
       if (!showDebugInput) {

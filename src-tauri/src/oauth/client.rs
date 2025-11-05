@@ -148,10 +148,8 @@ impl OAuthClient {
             return Err(format!("Failed to fetch user info: {}", error_text));
         }
 
-        let user_info: UserInfo = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse user info: {}", e))?;
+        let body = response.text().await.map_err(|e| format!("Failed to read response: {}", e))?;
+        let user_info: UserInfo = serde_json::from_str(&body).map_err(|e| format!("Failed to parse JSON: {}", e))?;
 
         // Store user info
         TokenStorage::store_user_info(&user_info)?;

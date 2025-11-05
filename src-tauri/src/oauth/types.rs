@@ -11,11 +11,27 @@ pub struct OAuthTokens {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserInfo {
+    #[serde(deserialize_with = "deserialize_string_or_number")]
     pub sub: String,
     pub name: Option<String>,
     pub email: Option<String>,
     pub email_verified: Option<bool>,
     pub picture: Option<String>,
+}
+
+fn deserialize_string_or_number<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    use serde_json::Value;
+    
+    let value = Value::deserialize(deserializer)?;
+    match value {
+        Value::String(s) => Ok(s),
+        Value::Number(n) => Ok(n.to_string()),
+        _ => Err(Error::custom("expected string or number for sub")),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
