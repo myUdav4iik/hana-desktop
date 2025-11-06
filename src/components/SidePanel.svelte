@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
+  import Account from "./side-panels/Account.svelte";
 
   let {
     activePanel,
@@ -124,19 +125,7 @@
 
         <!-- Account Panel -->
         <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
-          <div class="text-zinc-400">
-            <p class="mb-2">Account information</p>
-            <div class="space-y-4">
-              <div class="p-3 bg-zinc-800 rounded-lg">
-                <div class="text-sm text-zinc-500 mb-1">Username</div>
-                <div class="font-medium">user@example.com</div>
-              </div>
-              <div class="p-3 bg-zinc-800 rounded-lg">
-                <div class="text-sm text-zinc-500 mb-1">Plan</div>
-                <div class="font-medium">Professional</div>
-              </div>
-            </div>
-          </div>
+          <Account />
         </div>
 
         <!-- Settings Panel -->
