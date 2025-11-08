@@ -8,8 +8,8 @@
   const store = new LazyStore('store.json');
 
   onMount(async () => {
-    const initialised = await store.get("initialised");
-    if (!initialised) {
+    const initialized = await store.get("initialized");
+    if (!initialized) {
       goto("/onboarding");
     } else {
       goto("/app");

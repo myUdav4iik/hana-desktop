@@ -4,6 +4,7 @@
   import { goto } from "$app/navigation";
   import { onMount, onDestroy } from "svelte";
   import { startOAuthLogin, setupOAuthListeners, debugTriggerOAuthCallback, type UserInfo } from "$lib/auth";
+  import { LazyStore } from "@tauri-apps/plugin-store";
 
   let currentStep = 0;
   let isTransitioning = false;
@@ -55,11 +56,19 @@
   }
 
   function goToApp() {
+    onFinishOnboarding();
     goto("/app");
   }
 
   function skipOnboarding() {
+    onFinishOnboarding();
     goto("/app");
+  }
+
+  const store = new LazyStore('store.json');
+
+  async function onFinishOnboarding() {
+    await store.set("initialized", true);
   }
 
   async function logIn() {
