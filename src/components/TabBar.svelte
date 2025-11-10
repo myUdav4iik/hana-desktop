@@ -52,7 +52,7 @@
 </script>
 
 <div
-  class="relative flex flex-1 pt-1 gap-2"
+  class="relative flex flex-1 h-full gap-2"
   data-tauri-drag-region
   bind:this={tabBarElement}
 >

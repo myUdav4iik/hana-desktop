@@ -27,11 +27,11 @@
   ];
 </script>
 
-<div class="flex flex-col gap-2 items-center pt-2 px-2">
+<div class="flex flex-col justify-center h-full gap-2 items-center py-2">
   {#each navItems as item}
     <Button
       variant="ghost"
-      class="w-full bg-green-500 aspect-square !p-0 flex items-center justify-center rounded-lg {activePanel ===
+      class="w-10 bg-green-500 aspect-square !p-0 flex items-center justify-center rounded-lg {activePanel ===
       item.id
         ? 'bg-white/20'
         : ''}"

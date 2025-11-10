@@ -9,6 +9,7 @@ mod oauth;
 
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
+use commands::workspace_commands::{WorkspaceManager, WorkspaceManagerState};
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -101,6 +102,7 @@ pub fn run() {
 
             app.manage(Arc::new(Mutex::new(SSHManager::new())) as SSHManagerState);
             app.manage(AuthState::new(OAuthConfig::load()));
+            app.manage(Arc::new(std::sync::Mutex::new(WorkspaceManager::new())) as WorkspaceManagerState);
 
             #[cfg(target_os = "macos")]
             let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -112,7 +114,7 @@ pub fn run() {
                 .title_bar_style(TitleBarStyle::Overlay)
                 .hidden_title(true)
                 .accept_first_mouse(true)
-                .traffic_light_position(tauri::LogicalPosition::new(10.0, 24.0));
+                .traffic_light_position(tauri::LogicalPosition::new(10.0, 26.0));
 
             #[cfg(target_os = "windows")]
             let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -152,7 +154,15 @@ pub fn run() {
             commands::auth_commands::refresh_token,
             commands::auth_commands::logout,
             commands::auth_commands::get_authorization_status,
-            commands::auth_commands::debug_trigger_oauth_callback
+            commands::auth_commands::debug_trigger_oauth_callback,
+            commands::workspace_commands::get_workspaces,
+            commands::workspace_commands::add_workspace,
+            commands::workspace_commands::remove_workspace,
+            commands::workspace_commands::set_active_workspace,
+            commands::workspace_commands::get_active_workspace,
+            commands::workspace_commands::load_workspace,
+            commands::workspace_commands::save_workspaces,
+            commands::workspace_commands::load_workspaces_from_storage
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .run(tauri::generate_context!())

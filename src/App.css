@@ -117,7 +117,7 @@
 
   --color-ring: var(--ring);
 
-  --color-border: 1px solid #333333;
+  --color-border: var(--border);
 }
 
 :root {
@@ -142,7 +142,7 @@
 
   --ring: var(--secondary);
 
-  --border: 1px solid oklch(30% 0 0 / 0.3);
+  --border: oklch(1 0 0 / 0.3);
 }
 
 @layer base {

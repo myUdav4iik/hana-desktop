@@ -18,8 +18,10 @@
   import TabContent from "../../components/TabContent.svelte";
   import Sidebar from "../../components/Sidebar.svelte";
   import SidePanel from "../../components/SidePanel.svelte";
+  import WorkspaceSelector from "../../components/WorkspaceSelector.svelte";
   import type { Tab } from "../../types/tab";
   import Button from "../../components/ui/Button.svelte";
+  import { loadWorkspaces } from "../../states/workspace.svelte";
 
   let isMac: boolean = $state(false);
   const appWindow = getCurrentWindow();
@@ -30,6 +32,8 @@
    */
   onMount(async () => {
     isMac = (await invoke("platform")) === "macos";
+    // Load workspaces from backend
+    await loadWorkspaces();
   });
 
   // ============================================
@@ -167,9 +171,12 @@
   class="antialiased absolute inset-0 flex flex-col h-screen bg-titlebar-background"
 >
   <!-- Titlebar -->
-  <div class="select-none min-h-10 box-border text-sm flex">
+  <div class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1">
     <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
     <div class={isMac ? "w-[80px]" : "w-[9px]"} data-tauri-drag-region></div>
+
+    <!-- Workspace Selector -->
+    <WorkspaceSelector />
 
     <!-- Tab bar with modular TabBar component -->
     <TabBar
