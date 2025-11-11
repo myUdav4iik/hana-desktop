@@ -31,7 +31,7 @@
   {#each navItems as item}
     <Button
       variant="ghost"
-      class="w-10 bg-green-500 aspect-square !p-0 flex items-center justify-center rounded-lg {activePanel ===
+      class="w-10 aspect-square !p-0 flex items-center justify-center rounded-lg {activePanel ===
       item.id
         ? 'bg-white/20'
         : ''}"

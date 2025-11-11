@@ -112,7 +112,7 @@
 							></div>
 							<IconComponent size={16} class="text-white/70 shrink-0" />
 							<div class="flex flex-col items-start gap-0.5 flex-1 min-w-0">
-								<span class="font-medium overflow-hidden text-ellipsis whitespace-nowrap w-full">{workspace.name}</span>
+								<span class="font-medium overflow-hidden text-ellipsis text-left whitespace-nowrap w-full">{workspace.name}</span>
 								<span class="text-[11px] text-white/50">
 									{getSyncStatusLabel(workspace.syncStatus)}
 								</span>

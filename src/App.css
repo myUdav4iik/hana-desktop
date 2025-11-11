@@ -165,3 +165,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   caret-color: transparent !important;
 }
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}

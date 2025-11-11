@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { cn } from '$lib/utils';
+
   const variants = {
     primary: "bg-primary text-primary-foreground hover:bg-primary/80 border border-primary",
     secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-secondary",
@@ -20,6 +22,6 @@
   } = $props();
 </script>
 
-<button class={`py-1 px-4 rounded-xl transition-colors cursor-pointer ${variants[variant]} ${className}`} onclick={onClick} disabled={disabled}>
+<button class={cn("py-1 px-4 rounded-xl transition-colors cursor-pointer", variants[variant], className)} onclick={onClick} disabled={disabled}>
   {@render children()}
 </button>

@@ -1,11 +1,11 @@
 use std::sync::Arc;
-use tauri::{Emitter, TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, TitleBarStyle, WebviewUrl, WebviewWindowBuilder, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::Mutex;
 
 mod commands;
-mod ssh;
 mod oauth;
+mod ssh;
 
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
@@ -59,7 +59,7 @@ fn handle_runtime_deep_link(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
                         serde_json::json!({
                             "code": code,
                             "state": state
-                        })
+                        }),
                     );
                 } else if let Some(error) = query_pairs.get("error") {
                     let error_description = query_pairs
@@ -74,7 +74,7 @@ fn handle_runtime_deep_link(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
                         serde_json::json!({
                             "error": error,
                             "error_description": error_description
-                        })
+                        }),
                     );
                 }
             }
@@ -85,6 +85,17 @@ fn handle_runtime_deep_link(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 #[cfg(desktop)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // This callback runs when a second instance is attempted
+            println!("A second instance was opened with args: {:?}", args);
+            println!("Working directory: {}", cwd);
+
+            // Focus the existing window
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focus();
+                let _ = window.unminimize();
+            }
+        }))
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             use tauri::Manager;
@@ -125,6 +136,12 @@ pub fn run() {
                 .decorations(false)
                 .accept_first_mouse(true);
 
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                app.deep_link().register_all()?;
+            }
+
             let _window = win_builder.build().map_err(|e| {
                 eprintln!("Failed to build the window: {}", e);
                 e
@@ -134,6 +151,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             platform,
+            commands::misc_commands::open_url,
+
             commands::ssh_commands::create_ssh_connection,
             commands::ssh_commands::connect_ssh,
             commands::ssh_commands::disconnect_ssh,
@@ -147,6 +166,7 @@ pub fn run() {
             commands::ssh_commands::resize_terminal,
             commands::ssh_commands::close_ssh_channel,
             commands::ssh_commands::list_ssh_connections,
+
             commands::auth_commands::start_oauth_login,
             commands::auth_commands::handle_oauth_callback,
             commands::auth_commands::is_authenticated,
@@ -155,6 +175,7 @@ pub fn run() {
             commands::auth_commands::logout,
             commands::auth_commands::get_authorization_status,
             commands::auth_commands::debug_trigger_oauth_callback,
+
             commands::workspace_commands::get_workspaces,
             commands::workspace_commands::add_workspace,
             commands::workspace_commands::remove_workspace,

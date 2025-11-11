@@ -45,9 +45,9 @@
   >
     <div class="flex items-center justify-between p-4 border-b border-zinc-700 backdrop-blur-sm">
       <h2 class="text-lg font-semibold">{panelTitles[activePanel || "hosts"] || activePanel}</h2>
-      <Button variant="ghost" class="w-8 h-8 p-0 flex items-center justify-center" onClick={onClose}>
-        <X size={20} />
-      </Button>
+      <!-- <Button variant="ghost" class="w-8 h-8 p-0 flex items-center justify-center" onClick={onClose}>
+        <X size={16} />
+      </Button> -->
     </div>
     
     <div class="relative -z-10" style="height: calc(100% - 4rem);">

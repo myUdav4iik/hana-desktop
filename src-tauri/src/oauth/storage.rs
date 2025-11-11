@@ -2,7 +2,7 @@ use super::types::{OAuthTokens, UserInfo};
 use keyring::Entry;
 use serde_json;
 
-const SERVICE_NAME: &str = "cc.mcjk.hana";
+const SERVICE_NAME: &str = "com.hanassh.desktop";
 const ACCESS_TOKEN_KEY: &str = "oauth_access_token";
 const REFRESH_TOKEN_KEY: &str = "oauth_refresh_token";
 const USER_INFO_KEY: &str = "oauth_user_info";

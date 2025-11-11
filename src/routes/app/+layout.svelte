@@ -171,9 +171,11 @@
   class="antialiased absolute inset-0 flex flex-col h-screen bg-titlebar-background"
 >
   <!-- Titlebar -->
-  <div class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1">
+  <div
+    class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1"
+  >
     <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
-    <div class={isMac ? "w-[80px]" : "w-[9px]"} data-tauri-drag-region></div>
+    <div class={isMac ? "w-[80px]" : "w-[2px]"} data-tauri-drag-region></div>
 
     <!-- Workspace Selector -->
     <WorkspaceSelector />
@@ -216,14 +218,18 @@
   <div class="flex overflow-hidden flex-1">
     <div class="w-14 flex flex-col justify-start">
       <!-- Sidebar Navigation -->
-      <Sidebar activePanel={activePanel} onPanelToggle={togglePanel} />
+      <Sidebar {activePanel} onPanelToggle={togglePanel} />
     </div>
     <div class="relative flex-1 overflow-hidden m-1 ml-0 rounded-xl">
       <!-- Side Panel -->
-      <SidePanel activePanel={activePanel} onClose={closePanel} />
-      
+      <SidePanel {activePanel} onClose={closePanel} />
+
       <!-- Main content with blur effect when panel is open -->
-      <div class="h-full {activePanel ? 'blur-sm pointer-events-none' : ''} transition-all duration-300">
+      <div
+        class="h-full {activePanel
+          ? 'blur-sm pointer-events-none'
+          : ''} transition-all duration-300"
+      >
         <!-- Tab content with modular TabContent component -->
         <TabContent
           {tabs}

@@ -20,8 +20,10 @@
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-store": "~2.4.1",
     "@xterm/xterm": "^5.5.0",
+    "clsx": "^2.1.1",
     "gsap": "^3.13.0",
     "pressure": "^2.2.0",
+    "tailwind-merge": "^3.4.0",
     "tailwindcss": "^4.1.12",
     "tw-animate-css": "^1.3.7"
   },

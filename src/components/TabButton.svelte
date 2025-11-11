@@ -15,6 +15,7 @@
   let { tab, isActive, onSwitch, onClose }: Props = $props();
 
   let tabElement: HTMLElement;
+  let isClosing = false;
 
   /**
    * Initializes Pressure.js on the tab element for pressure-sensitive animations
@@ -44,7 +45,14 @@
               duration: 0.3,
               ease: "power2.out",
             });
-            onSwitch();
+
+            // Only switch if we're not closing the tab
+            if (!isClosing) {
+              onSwitch();
+            }
+
+            // Reset the flag
+            isClosing = false;
           },
         },
         {
@@ -75,6 +83,7 @@
     <button
       onclick={(e) => {
         e.stopPropagation();
+        isClosing = true;
         onClose();
       }}
       class="opacity-0 group-hover:opacity-100 hover:bg-red-500/20 rounded p-0.5 transition-all duration-150 ml-1"
