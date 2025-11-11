@@ -74,9 +74,9 @@
   <!-- Add new tab button -->
   <button
     onclick={onAddTab}
-    class="flex items-center justify-center h-full aspect-square rounded-lg bg-tab hover:bg-tab-accent transition-all duration-200 opacity-60 hover:opacity-100"
+    class="flex items-center justify-center h-8 my-auto aspect-square rounded-lg bg-tab hover:bg-tab-accent transition-all duration-200 opacity-60 hover:opacity-100"
     title="New Terminal"
   >
-    <Plus size={14} />
+    <Plus size={16} />
   </button>
 </div>

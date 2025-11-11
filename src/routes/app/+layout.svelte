@@ -191,7 +191,7 @@
 
     <!-- Window controls (Windows only) -->
     {#if !isMac}
-      <div class="ml-auto mt-[2px] h-full mr-1 flex items-center gap-[1px]">
+      <div class="ml-auto h-full mr-2 flex items-center ">
         <button
           onclick={() => appWindow.minimize()}
           class="h-8 w-8 rounded-lg hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
