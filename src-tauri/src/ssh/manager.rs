@@ -2,6 +2,7 @@ use crate::ssh::connection::SSHConnection;
 use crate::ssh::types::*;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri::{AppHandle, Emitter, EventTarget};
 use tokio::sync::{mpsc, Mutex, RwLock};
 use uuid::Uuid;
 
@@ -22,6 +23,38 @@ impl SSHManager {
             event_sender,
             event_receiver: Arc::new(Mutex::new(event_receiver)),
         }
+    }
+
+    /// Starts the event bridge task that forwards SSH events to the frontend
+    pub fn start_event_bridge(&self, app: AppHandle) {
+        let event_receiver = self.event_receiver.clone();
+
+        tauri::async_runtime::spawn(async move {
+            loop {
+                // Wait for the next event
+                let event = {
+                    let mut receiver = event_receiver.lock().await;
+                    receiver.recv().await
+                };
+
+                match event {
+                    Some(ssh_event) => {
+                        // Convert to serializable payload
+                        let payload = ssh_event.to_payload();
+
+                        // Emit to frontend
+                        if let Err(e) = app.emit_to(EventTarget::app(), "ssh-event", payload) {
+                            eprintln!("Failed to emit SSH event: {}", e);
+                        }
+                    }
+                    None => {
+                        // Channel closed, exit the loop
+                        eprintln!("SSH event channel closed");
+                        break;
+                    }
+                }
+            }
+        });
     }
 
     pub async fn create_connection(

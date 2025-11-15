@@ -169,3 +169,7 @@ body {
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+
+.xterm-viewport::-webkit-scrollbar {
+  display: none;
+}

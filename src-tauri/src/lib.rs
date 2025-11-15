@@ -111,7 +111,11 @@ pub fn run() {
                 handle_runtime_deep_link(&app_handle, event.urls());
             });
 
-            app.manage(Arc::new(Mutex::new(SSHManager::new())) as SSHManagerState);
+            // Create SSH manager and start event bridge
+            let ssh_manager = SSHManager::new();
+            ssh_manager.start_event_bridge(app.handle().clone());
+            app.manage(Arc::new(Mutex::new(ssh_manager)) as SSHManagerState);
+
             app.manage(AuthState::new(OAuthConfig::load()));
             app.manage(Arc::new(std::sync::Mutex::new(WorkspaceManager::new())) as WorkspaceManagerState);
 
@@ -166,6 +170,12 @@ pub fn run() {
             commands::ssh_commands::resize_terminal,
             commands::ssh_commands::close_ssh_channel,
             commands::ssh_commands::list_ssh_connections,
+            commands::ssh_commands::create_terminal_session,
+            commands::ssh_commands::send_terminal_input_to_session,
+            commands::ssh_commands::resize_terminal_session,
+            commands::ssh_commands::close_terminal_session,
+            commands::ssh_commands::get_terminal_session,
+            commands::ssh_commands::list_terminal_sessions,
 
             commands::auth_commands::start_oauth_login,
             commands::auth_commands::handle_oauth_callback,

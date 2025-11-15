@@ -4,7 +4,6 @@ use russh::client::{self, Handle, Msg};
 use russh::keys::*;
 use russh::{Channel, ChannelId};
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};
@@ -59,10 +58,15 @@ impl client::Handler for SSHClient {
         data: &[u8],
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        // Send terminal data to frontend
+        // NOTE: This handler is not used anymore since we handle data through
+        // terminal manager's I/O tasks. Keeping for trait implementation.
         let _ = self
             .event_sender
-            .send(SSHEvent::Data(self.connection_id.clone(), data.to_vec()))
+            .send(SSHEvent::Data(
+                self.connection_id.clone(),
+                String::from("legacy-handler"),
+                data.to_vec(),
+            ))
             .await;
         Ok(())
     }
@@ -74,10 +78,15 @@ impl client::Handler for SSHClient {
         data: &[u8],
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        // Send stderr data to frontend
+        // NOTE: This handler is not used anymore since we handle data through
+        // terminal manager's I/O tasks. Keeping for trait implementation.
         let _ = self
             .event_sender
-            .send(SSHEvent::Data(self.connection_id.clone(), data.to_vec()))
+            .send(SSHEvent::Data(
+                self.connection_id.clone(),
+                String::from("legacy-handler"),
+                data.to_vec(),
+            ))
             .await;
         Ok(())
     }
@@ -115,12 +124,6 @@ impl SSHConnection {
             .send(SSHEvent::Connected(self.id.clone()))
             .await;
 
-        // Resolve address
-        let address = format!("{}:{}", self.config.hostname, self.config.port);
-        let socket_addr: SocketAddr = address
-            .parse()
-            .map_err(|_| format!("Invalid address format: {}", address))?;
-
         // Create SSH client handler
         let client_handler = SSHClient {
             event_sender: self.event_sender.clone(),
@@ -133,8 +136,8 @@ impl SSHConnection {
             ..<_>::default()
         });
 
-        // Create SSH session using the address directly
-        let mut session = client::connect(ssh_config, socket_addr, client_handler)
+        // Connect using hostname and port directly (supports domain names)
+        let mut session = client::connect(ssh_config, (self.config.hostname.as_str(), self.config.port), client_handler)
             .await
             .map_err(|e| format!("SSH connection failed: {}", e))?;
 
@@ -268,16 +271,60 @@ impl SSHConnection {
 
     /// Creates a new terminal session for this SSH connection
     pub async fn create_terminal_session(&self) -> Result<String, String> {
-        let state = self.state.read().await;
-        if let Some(_session) = &state.session {
-            if state.connected {
-                self.terminal_manager.create_session(self.id.clone()).await
-            } else {
-                Err("SSH connection is not active".to_string())
-            }
-        } else {
-            Err("SSH session not available".to_string())
+        // Get session and check if connected
+        let (session_available, is_connected) = {
+            let state = self.state.read().await;
+            (state.session.is_some(), state.connected)
+        };
+
+        if !session_available {
+            return Err("SSH session not available".to_string());
         }
+
+        if !is_connected {
+            return Err("SSH connection is not active".to_string());
+        }
+
+        // Now get mutable access to create the channel
+        let channel = {
+            let mut state = self.state.write().await;
+            if let Some(session) = &mut state.session {
+                // Open a new SSH channel
+                let channel = session
+                    .channel_open_session()
+                    .await
+                    .map_err(|e| format!("Failed to open SSH channel: {}", e))?;
+
+                // Request PTY (pseudo-terminal)
+                channel
+                    .request_pty(
+                        true,
+                        "xterm-256color",
+                        80,  // cols
+                        24,  // rows
+                        640, // pixel width
+                        480, // pixel height
+                        &[], // terminal modes
+                    )
+                    .await
+                    .map_err(|e| format!("Failed to request PTY: {}", e))?;
+
+                // Request shell
+                channel
+                    .request_shell(true)
+                    .await
+                    .map_err(|e| format!("Failed to request shell: {}", e))?;
+
+                Ok(channel)
+            } else {
+                Err("SSH session not available".to_string())
+            }
+        }?;
+
+        // Create terminal session with the channel (channel ownership is moved)
+        self.terminal_manager
+            .create_session_with_channel(self.id.clone(), channel)
+            .await
     }
 
     /// Sends input to a terminal session

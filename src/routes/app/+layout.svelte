@@ -2,7 +2,7 @@
   let { children } = $props();
 
   import { invoke } from "@tauri-apps/api/core";
-  import { onMount } from "svelte";
+  import { onMount, setContext } from "svelte";
   import {
     Maximize,
     Minus,
@@ -22,6 +22,7 @@
   import type { Tab } from "../../types/tab";
   import Button from "../../components/ui/Button.svelte";
   import { loadWorkspaces } from "../../states/workspace.svelte";
+  import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
 
   let isMac: boolean = $state(false);
   const appWindow = getCurrentWindow();
@@ -112,10 +113,31 @@
 
   /**
    * Closes a tab and switches to another if the closed tab was active
+   * Also disconnects SSH connection if the tab has one
    */
-  function closeTab(tabId: string) {
+  async function closeTab(tabId: string) {
     const tabIndex = tabs.findIndex((tab) => tab.id === tabId);
     if (tabIndex === -1) return;
+
+    const tab = tabs[tabIndex];
+
+    // Disconnect SSH connection if exists
+    if (tab.internalState?.connectionId) {
+      try {
+        // Close terminal session if exists
+        if (tab.internalState.terminalId) {
+          await closeTerminalSession(
+            tab.internalState.connectionId,
+            tab.internalState.terminalId
+          );
+        }
+
+        // Disconnect SSH
+        await disconnectSSH(tab.internalState.connectionId);
+      } catch (error) {
+        console.error("Error closing SSH connection:", error);
+      }
+    }
 
     tabs = tabs.filter((tab) => tab.id !== tabId);
 
@@ -128,25 +150,69 @@
 
   /**
    * Creates and opens a new terminal tab
+   * Can optionally accept connection info to immediately connect or await password
    */
-  function addNewTerminalTab() {
+  function addNewTerminalTab(connectionInfo?: {
+    connectionId?: string;
+    terminalId?: string;
+    username?: string;
+    hostname?: string;
+    port?: number;
+    awaitingPassword?: boolean;
+  }) {
     const newTabId = `terminal-${Date.now()}`;
+
+    let internalState;
+    let title = "New Terminal";
+
+    if (connectionInfo?.awaitingPassword) {
+      // Tab awaiting password input
+      title = `${connectionInfo.username}@${connectionInfo.hostname}`;
+      internalState = {
+        currentView: "awaiting-password" as const,
+        connectedHost: null,
+        isConnected: false,
+        username: connectionInfo.username,
+        hostname: connectionInfo.hostname,
+        port: connectionInfo.port,
+      };
+    } else if (connectionInfo?.connectionId && connectionInfo?.terminalId) {
+      // Already connected tab
+      title = `${connectionInfo.username}@${connectionInfo.hostname}`;
+      internalState = {
+        currentView: "terminal" as const,
+        connectedHost: `${connectionInfo.username}@${connectionInfo.hostname}`,
+        isConnected: true,
+        connectionId: connectionInfo.connectionId,
+        terminalId: connectionInfo.terminalId,
+        username: connectionInfo.username,
+        hostname: connectionInfo.hostname,
+        port: connectionInfo.port,
+      };
+    } else {
+      // Default empty tab
+      internalState = {
+        currentView: "host-list" as const,
+        connectedHost: null,
+        isConnected: false,
+      };
+    }
+
     const newTab: Tab = {
       id: newTabId,
-      title: "New Terminal",
+      title,
       icon: TerminalIcon,
       type: "dynamic",
       closable: true,
-      internalState: {
-        currentView: "host-list",
-        connectedHost: null,
-        isConnected: false,
-      },
+      internalState,
     };
 
     tabs = [...tabs, newTab];
     switchTab(newTabId);
   }
+
+  // Provide the function to child components via context
+  setContext("createNewTerminalTab", addNewTerminalTab);
 
   /**
    * Updates a tab's internal state (e.g., when connecting to a host)

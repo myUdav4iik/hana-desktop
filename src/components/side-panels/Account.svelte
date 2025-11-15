@@ -20,7 +20,7 @@
       <span class="font-bold text-lg">You're signed in as</span>
       <img src={userInfo.picture} alt="User" class="w-16 h-16 rounded-full object-cover" />
       <span class="text-sm">{userInfo.email}</span>
-      <Button class="mt-4 text-sm" onClick={() => openURL("https://hanassh.com/account")}>Manage Account</Button>
+      <Button class="mt-4 text-sm" onclick={() => openURL("https://hanassh.com/account")}>Manage Account</Button>
     </div>
       <!-- <div class="p-3 bg-zinc-800 rounded-lg">
         <div class="text-sm text-zinc-500 mb-1">E-mail</div>

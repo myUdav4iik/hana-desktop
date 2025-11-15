@@ -149,11 +149,82 @@ impl ConnectionStatus {
 pub enum SSHEvent {
     Connected(String),
     Disconnected(String),
-    Data(String, Vec<u8>),
+    Data(String, String, Vec<u8>), // connection_id, terminal_id, data
     Error(String, String),
     TerminalCreated(String, String), // connection_id, terminal_id
     TerminalClosed(String, String),  // connection_id, terminal_id
     TerminalResized(String, String, u16, u16), // connection_id, terminal_id, cols, rows
+}
+
+/// Serializable version of SSHEvent for sending to the frontend
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SSHEventPayload {
+    pub connection_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_id: Option<String>,
+    pub event_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl SSHEvent {
+    /// Converts the internal SSHEvent to a serializable payload for the frontend
+    pub fn to_payload(&self) -> SSHEventPayload {
+        match self {
+            SSHEvent::Connected(connection_id) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: None,
+                event_type: "Connected".to_string(),
+                data: None,
+                error: None,
+            },
+            SSHEvent::Disconnected(connection_id) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: None,
+                event_type: "Disconnected".to_string(),
+                data: None,
+                error: None,
+            },
+            SSHEvent::Data(connection_id, terminal_id, data) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: Some(terminal_id.clone()),
+                event_type: "Data".to_string(),
+                // Convert bytes to UTF-8 string, replacing invalid sequences
+                data: Some(String::from_utf8_lossy(data).to_string()),
+                error: None,
+            },
+            SSHEvent::Error(connection_id, error) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: None,
+                event_type: "Error".to_string(),
+                data: None,
+                error: Some(error.clone()),
+            },
+            SSHEvent::TerminalCreated(connection_id, terminal_id) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: Some(terminal_id.clone()),
+                event_type: "TerminalCreated".to_string(),
+                data: None,
+                error: None,
+            },
+            SSHEvent::TerminalClosed(connection_id, terminal_id) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: Some(terminal_id.clone()),
+                event_type: "TerminalClosed".to_string(),
+                data: None,
+                error: None,
+            },
+            SSHEvent::TerminalResized(connection_id, terminal_id, _cols, _rows) => SSHEventPayload {
+                connection_id: connection_id.clone(),
+                terminal_id: Some(terminal_id.clone()),
+                event_type: "TerminalResized".to_string(),
+                data: None,
+                error: None,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

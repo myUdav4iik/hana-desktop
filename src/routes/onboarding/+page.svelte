@@ -220,8 +220,8 @@
     <!-- Step-specific content -->
     {#if currentStep === 0}
       <div class="mt-8 flex gap-4 items-center">
-        <Button variant="primary" onClick={nextStep}>Get Started</Button>
-        <Button variant="ghost" onClick={skipOnboarding}>Skip for now</Button>
+        <Button variant="primary" onclick={nextStep}>Get Started</Button>
+        <Button variant="ghost" onclick={skipOnboarding}>Skip for now</Button>
       </div>
     {:else if currentStep === 1}
       <div class="mt-8 w-full max-w-sm">
@@ -256,7 +256,7 @@
             />
             <Button
               variant="primary"
-              onClick={handleDebugCallback}
+              onclick={handleDebugCallback}
               class="w-full text-sm"
               disabled={isLoggingIn || !debugCallbackUrl.trim()}
             >
@@ -272,13 +272,13 @@
         <div class="flex gap-4 items-center">
           <Button
             variant="primary"
-            onClick={logIn}
+            onclick={logIn}
             class="flex-1"
             disabled={isLoggingIn}
           >
             {isLoggingIn ? "Waiting for browser..." : "Continue in browser"}
           </Button>
-          <Button variant="ghost" onClick={prevStep} disabled={isLoggingIn}>Back</Button>
+          <Button variant="ghost" onclick={prevStep} disabled={isLoggingIn}>Back</Button>
         </div>
       </div>
     {:else if currentStep === 2}
@@ -302,8 +302,8 @@
           </label>
         </div>
         <div class="mt-6 flex gap-4 items-center">
-          <Button variant="primary" onClick={goToApp} class="flex-1">Complete Setup</Button>
-          <Button variant="ghost" onClick={prevStep}>Back</Button>
+          <Button variant="primary" onclick={goToApp} class="flex-1">Complete Setup</Button>
+          <Button variant="ghost" onclick={prevStep}>Back</Button>
         </div>
       </div>
     {/if}

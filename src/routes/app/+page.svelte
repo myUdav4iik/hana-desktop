@@ -1,22 +1,57 @@
 <script lang="ts">
-  import Button from "../../components/ui/Button.svelte";
   import Input from "../../components/ui/Input.svelte";
+  import { parseSSHConnectionString } from "../../lib/ssh-service";
+  import { getContext } from "svelte";
 
-  let isLoading = $state(true);
+  // Get the parent layout context for creating new tabs
+  const createNewTerminalTab = getContext<(connectionInfo?: any) => void>('createNewTerminalTab');
+
+  let connectionInput = $state("");
 
   /**
-   * Simulates initial loading with a smooth zoom-out effect
-   * Creates a polished entrance animation for the welcome page
+   * Handle input field Enter key
    */
-  $effect(() => {
-    setTimeout(() => {
-      isLoading = false;
-    }, 1200);
-  });
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      handleQuickConnect();
+    }
+  }
+
+  /**
+   * Parse input and create a new tab with connection details
+   */
+  function handleQuickConnect() {
+    const trimmed = connectionInput.trim();
+    if (!trimmed) return;
+
+    const parsed = parseSSHConnectionString(trimmed);
+
+    if (!parsed) {
+      // TODO: Show error toast
+      console.error("Invalid connection string. Use format: user@host[:port]");
+      return;
+    }
+
+    // Create new terminal tab in "awaiting-password" state
+    createNewTerminalTab({
+      username: parsed.username,
+      hostname: parsed.hostname,
+      port: parsed.port,
+      awaitingPassword: true,
+    });
+
+    // Reset input
+    connectionInput = "";
+  }
 </script>
 
 <div class="relative h-full p-4">
-  <Input placeholder="Search or enter host to quick connect" class="mb-4" />
+  <Input
+    bind:value={connectionInput}
+    placeholder="Search or enter host to quick connect (e.g., user@host)"
+    class="mb-4"
+    onkeydown={handleKeyDown}
+  />
   <h1 class="text-2xl font-semibold">Recent connections</h1>
   <div class="flex"></div>
 </div>

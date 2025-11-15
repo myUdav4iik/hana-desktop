@@ -35,7 +35,7 @@
       item.id
         ? 'bg-white/20'
         : ''}"
-      onClick={() => onPanelToggle(item.id)}
+      onclick={() => onPanelToggle(item.id)}
     >
       {@const Icon = item.icon}
       <Icon size={14} />
