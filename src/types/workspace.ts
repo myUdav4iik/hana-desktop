@@ -4,6 +4,7 @@ export interface Workspace {
 	id: string;
 	name: string;
 	sourceType: WorkspaceSourceType;
+	vaultId?: string; // Associated vault ID
 	color?: string; // Hex color for visual differentiation
 	lastAccessed?: number; // Unix timestamp
 	syncStatus?: "synced" | "syncing" | "offline" | "error";

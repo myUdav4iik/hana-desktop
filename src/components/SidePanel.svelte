@@ -13,14 +13,13 @@
 
   const panelTitles: Record<string, string> = {
     hosts: "Hosts",
-    vaults: "Vaults",
     credentials: "Credentials",
     files: "Files",
     account: "Account",
     settings: "Settings",
   };
 
-  const panelOrder = ["hosts", "vaults", "credentials", "files", "account", "settings"];
+  const panelOrder = ["hosts", "credentials", "files", "account", "settings"];
   
   // Keep track of the last active panel to maintain position during close animation
   let lastActivePanel = $state<string | null>(null);
@@ -67,23 +66,6 @@
               <div class="p-3 bg-zinc-800 rounded-lg hover:bg-zinc-700 cursor-pointer transition-colors">
                 <div class="font-medium">server2.example.com</div>
                 <div class="text-sm text-zinc-500">admin@192.168.1.101</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Vaults Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
-          <div class="text-zinc-400">
-            <p class="mb-2">Secure credential vaults</p>
-            <div class="space-y-2">
-              <div class="p-3 bg-zinc-800 rounded-lg hover:bg-zinc-700 cursor-pointer transition-colors">
-                <div class="font-medium">Production Vault</div>
-                <div class="text-sm text-zinc-500">12 credentials</div>
-              </div>
-              <div class="p-3 bg-zinc-800 rounded-lg hover:bg-zinc-700 cursor-pointer transition-colors">
-                <div class="font-medium">Development Vault</div>
-                <div class="text-sm text-zinc-500">8 credentials</div>
               </div>
             </div>
           </div>

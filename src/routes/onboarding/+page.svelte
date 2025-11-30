@@ -5,6 +5,7 @@
   import { onMount, onDestroy } from "svelte";
   import { startOAuthLogin, setupOAuthListeners, debugTriggerOAuthCallback, type UserInfo } from "$lib/auth";
   import { LazyStore } from "@tauri-apps/plugin-store";
+  import { syncCloudVaults } from "$lib/vault-service";
 
   let currentStep = 0;
   let isTransitioning = false;
@@ -87,10 +88,20 @@
     }
   }
 
-  function handleOAuthSuccess(userInfo: UserInfo) {
+  async function handleOAuthSuccess(userInfo: UserInfo) {
     console.log("[SUCCESS] OAuth login successful:", userInfo);
     isLoggingIn = false;
     loginError = "";
+
+    // Sync cloud vaults in the background
+    try {
+      console.log("[VAULTS] Syncing cloud vaults...");
+      const syncedIds = await syncCloudVaults();
+      console.log(`[VAULTS] Synced ${syncedIds.length} cloud vaults`);
+    } catch (error) {
+      console.error("[VAULTS] Failed to sync cloud vaults:", error);
+      // Don't block onboarding if vault sync fails
+    }
 
     // Move to next step or go to app
     nextStep();

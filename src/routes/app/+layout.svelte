@@ -19,10 +19,13 @@
   import Sidebar from "../../components/Sidebar.svelte";
   import SidePanel from "../../components/SidePanel.svelte";
   import WorkspaceSelector from "../../components/WorkspaceSelector.svelte";
+  import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
   import type { Tab } from "../../types/tab";
   import Button from "../../components/ui/Button.svelte";
   import { loadWorkspaces } from "../../states/workspace.svelte";
+  import { loadVaults, syncCloudVaults } from "../../states/vault.svelte";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
+  import { isAuthenticated } from "../../lib/auth";
 
   let isMac: boolean = $state(false);
   const appWindow = getCurrentWindow();
@@ -33,8 +36,24 @@
    */
   onMount(async () => {
     isMac = (await invoke("platform")) === "macos";
+
     // Load workspaces from backend
     await loadWorkspaces();
+
+    // Load vaults
+    await loadVaults();
+
+    // Sync cloud vaults if authenticated
+    try {
+      const authenticated = await isAuthenticated();
+      if (authenticated) {
+        console.log("[VAULTS] User authenticated, syncing cloud vaults...");
+        const syncedIds = await syncCloudVaults();
+        console.log(`[VAULTS] Synced ${syncedIds.length} cloud vaults`);
+      }
+    } catch (error) {
+      console.error("[VAULTS] Failed to sync cloud vaults:", error);
+    }
   });
 
   // ============================================
@@ -42,6 +61,7 @@
   // ============================================
 
   let activePanel = $state<string | null>(null);
+  let showCreateVaultDialog = $state(false);
 
   /**
    * Toggles the sidebar panel on/off
@@ -57,6 +77,10 @@
 
   function closePanel() {
     activePanel = null;
+  }
+
+  function openCreateVaultDialog() {
+    showCreateVaultDialog = true;
   }
 
   // ============================================
@@ -213,6 +237,7 @@
 
   // Provide the function to child components via context
   setContext("createNewTerminalTab", addNewTerminalTab);
+  setContext("openCreateVaultDialog", openCreateVaultDialog);
 
   /**
    * Updates a tab's internal state (e.g., when connecting to a host)
@@ -309,3 +334,9 @@
     </div>
   </div>
 </div>
+
+<!-- Global Dialogs -->
+<CreateVaultDialog
+  isOpen={showCreateVaultDialog}
+  onClose={() => showCreateVaultDialog = false}
+/>

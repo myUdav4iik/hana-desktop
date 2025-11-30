@@ -6,12 +6,15 @@ use tokio::sync::Mutex;
 mod commands;
 mod oauth;
 mod ssh;
+mod vault;
 
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
+use commands::vault_commands::VaultManagerState;
 use commands::workspace_commands::{WorkspaceManager, WorkspaceManagerState};
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
+use vault::manager::VaultManager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -119,6 +122,9 @@ pub fn run() {
             app.manage(AuthState::new(OAuthConfig::load()));
             app.manage(Arc::new(std::sync::Mutex::new(WorkspaceManager::new())) as WorkspaceManagerState);
 
+            // Create Vault manager
+            app.manage(Arc::new(Mutex::new(VaultManager::new())) as VaultManagerState);
+
             #[cfg(target_os = "macos")]
             let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Hana")
@@ -193,9 +199,28 @@ pub fn run() {
             commands::workspace_commands::get_active_workspace,
             commands::workspace_commands::load_workspace,
             commands::workspace_commands::save_workspaces,
-            commands::workspace_commands::load_workspaces_from_storage
+            commands::workspace_commands::load_workspaces_from_storage,
+
+            commands::vault_commands::create_vault,
+            commands::vault_commands::load_vault_from_file,
+            commands::vault_commands::sync_cloud_vaults,
+            commands::vault_commands::sync_vault,
+            commands::vault_commands::resolve_vault_conflict,
+            commands::vault_commands::list_vaults,
+            commands::vault_commands::get_vault_state,
+            commands::vault_commands::delete_vault,
+            commands::vault_commands::mark_vault_dirty,
+            commands::vault_commands::get_vault_credentials,
+            commands::vault_commands::get_vault_hosts,
+            commands::vault_commands::add_vault_credential,
+            commands::vault_commands::add_vault_host,
+            commands::vault_commands::update_vault_credential,
+            commands::vault_commands::delete_vault_credential,
+            commands::vault_commands::update_vault_host,
+            commands::vault_commands::delete_vault_host
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

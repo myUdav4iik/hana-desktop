@@ -7,7 +7,9 @@
 		getWorkspaceColor,
 		getWorkspaceIcon
 	} from "../states/workspace.svelte";
-	import { onMount } from "svelte";
+	import { onMount, getContext } from "svelte";
+
+	const openCreateVaultDialog = getContext<() => void>('openCreateVaultDialog');
 
 	let isOpen = $state(false);
 	let dropdownRef: HTMLDivElement;
@@ -41,8 +43,7 @@
 	}
 
 	function handleAddWorkspace() {
-		// TODO: Open workspace creation dialog
-		console.log("Add workspace clicked");
+		openCreateVaultDialog();
 		isOpen = false;
 	}
 

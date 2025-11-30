@@ -27,6 +27,7 @@
 </script>
 
 <input
+  autocomplete="off"
   bind:value
   {type}
   {placeholder}

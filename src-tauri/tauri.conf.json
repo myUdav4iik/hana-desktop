@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "icon": [
-      
+      "icons/icon.ico"
     ],
     "macOS": {
       "minimumSystemVersion": "26.0",

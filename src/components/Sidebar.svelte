@@ -19,7 +19,6 @@
 
   const navItems = [
     { id: "hosts", icon: Server, label: "Hosts" },
-    { id: "vaults", icon: Vault, label: "Vaults" },
     { id: "credentials", icon: Key, label: "Credentials" },
     { id: "files", icon: FolderOpen, label: "Files" },
     { id: "account", icon: User, label: "Account" },
