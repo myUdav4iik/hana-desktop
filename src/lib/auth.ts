@@ -58,10 +58,31 @@ export async function getUserInfo(): Promise<UserInfo> {
 }
 
 /**
+ * Fetch fresh user info from the server and update storage
+ * Use this when you need the most up-to-date profile data
+ */
+export async function fetchFreshUserInfo(): Promise<UserInfo> {
+  return await invoke<UserInfo>("fetch_fresh_user_info");
+}
+
+/**
  * Refresh the access token
  */
 export async function refreshToken(): Promise<void> {
   await invoke("refresh_token");
+}
+
+/**
+ * Validate the current session and refresh tokens if needed
+ * Returns true if the session is valid, false if the user needs to re-login
+ */
+export async function validateSession(): Promise<boolean> {
+  try {
+    return await invoke<boolean>("validate_session");
+  } catch (error) {
+    console.error("Failed to validate session:", error);
+    return false;
+  }
 }
 
 /**

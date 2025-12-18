@@ -22,6 +22,6 @@
   } = $props();
 </script>
 
-<button class={cn("py-1 px-4 rounded-xl transition-colors cursor-pointer", variants[variant], className)} onclick={onclick} disabled={disabled}>
+<button class={cn("py-1 px-4 rounded-xl transition-colors cursor-pointer text-sm", variants[variant], className)} onclick={onclick} disabled={disabled}>
   {@render children()}
 </button>

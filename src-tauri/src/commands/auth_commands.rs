@@ -76,11 +76,53 @@ pub fn get_user_info() -> Result<UserInfo, String> {
     TokenStorage::get_user_info()
 }
 
+/// Fetch fresh user info from the server and update storage
+#[tauri::command]
+pub async fn fetch_fresh_user_info(state: State<'_, AuthState>) -> Result<UserInfo, String> {
+    state.oauth_client.fetch_user_info().await
+}
+
 /// Refresh access token
 #[tauri::command]
 pub async fn refresh_token(state: State<'_, AuthState>) -> Result<(), String> {
     state.oauth_client.refresh_access_token().await?;
     Ok(())
+}
+
+/// Validate the current session and refresh tokens if needed
+/// Returns true if the session is valid (or was successfully refreshed), false otherwise
+#[tauri::command]
+pub async fn validate_session(state: State<'_, AuthState>) -> Result<bool, String> {
+    // First check if we have any tokens at all
+    if !TokenStorage::is_authenticated() {
+        return Ok(false);
+    }
+
+    // Try to fetch user info to validate the access token
+    match state.oauth_client.fetch_user_info().await {
+        Ok(_) => Ok(true),
+        Err(_) => {
+            // Access token might be expired, try to refresh
+            match state.oauth_client.refresh_access_token().await {
+                Ok(_) => {
+                    // Token refreshed, try fetching user info again
+                    match state.oauth_client.fetch_user_info().await {
+                        Ok(_) => Ok(true),
+                        Err(_) => {
+                            // Still failing, session is invalid
+                            TokenStorage::clear_all()?;
+                            Ok(false)
+                        }
+                    }
+                }
+                Err(_) => {
+                    // Refresh failed, session is invalid
+                    TokenStorage::clear_all()?;
+                    Ok(false)
+                }
+            }
+        }
+    }
 }
 
 /// Logout - revoke tokens and clear stored data

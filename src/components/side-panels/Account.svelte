@@ -1,16 +1,40 @@
 <script lang="ts">
-  import { getUserInfo, type UserInfo } from "$lib/auth";
+  import { getUserInfo, fetchFreshUserInfo, type UserInfo } from "$lib/auth";
   import { openURL } from "$lib/misc";
   import Button from "../ui/Button.svelte";
 
   let userInfo = $state<UserInfo | null>(null);
+  let isRefreshing = $state(false);
 
   $effect(() => {
-    getUserInfo().then((info) => {
-      console.log(info);
-      userInfo = info;
-    });
+    loadUserInfo();
   });
+
+  async function loadUserInfo() {
+    try {
+      // First load from cache for instant display
+      const cachedInfo = await getUserInfo();
+      userInfo = cachedInfo;
+      
+      // Then fetch fresh data in background to update cache
+      refreshUserInfo();
+    } catch (error) {
+      console.error("Failed to load user info:", error);
+    }
+  }
+
+  async function refreshUserInfo() {
+    try {
+      isRefreshing = true;
+      const freshInfo = await fetchFreshUserInfo();
+      userInfo = freshInfo;
+    } catch (error) {
+      console.error("Failed to refresh user info:", error);
+      // Keep the cached data if refresh fails
+    } finally {
+      isRefreshing = false;
+    }
+  }
 </script>
 
 <div class="text-zinc-400">
