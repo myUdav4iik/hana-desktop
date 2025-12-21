@@ -40,10 +40,10 @@
 </script>
 
   <div
-    class="absolute left-0 top-0 bottom-0 w-80 bg-titlebar-background backdrop-blur-sm border-r border-zinc-700 z-10 {activePanel ? 'translate-x-0' : '-translate-x-full'} transition-transform duration-300 overflow-hidden"
+    class="absolute inset-2 rounded-xl w-80 bg-titlebar-background backdrop-blur-sm z-10 {activePanel ? 'translate-x-0 scale-100' : '-translate-x-[calc(100%+0.5rem)] scale-80 blur-xl'} transition-all duration-300 overflow-hidden"
   >
-    <div class="flex items-center justify-between p-4 border-b border-zinc-700 backdrop-blur-sm">
-      <h2 class="text-lg font-semibold">{panelTitles[activePanel || "hosts"] || activePanel}</h2>
+    <div class="flex items-center border-b justify-between p-4 backdrop-blur-sm">
+      <h2 class="text-lg font-semibold">{panelTitles[lastActivePanel || "hosts"] || lastActivePanel}</h2>
       <!-- <Button variant="ghost" class="w-8 h-8 p-0 flex items-center justify-center" onclick={onClose}>
         <X size={16} />
       </Button> -->
