@@ -1,18 +1,22 @@
 <script lang="ts">
 	import { ChevronDown, FolderOpen, Cloud, Server, Plus, Check } from "@lucide/svelte";
-	import {
-		getActiveWorkspace,
-		workspaceState,
-		switchWorkspace,
-		getWorkspaceColor,
-		getWorkspaceIcon
-	} from "../states/workspace.svelte";
 	import { onMount, getContext } from "svelte";
 
 	const openCreateVaultDialog = getContext<() => void>('openCreateVaultDialog');
 
 	let isOpen = $state(false);
 	let dropdownRef: HTMLDivElement;
+
+    // Mock data
+    const workspaces = [
+        { id: "1", name: "Personal Vault", sourceType: "cloud", color: "#10b981" },
+        { id: "2", name: "Work Vault", sourceType: "local", color: "#3b82f6" }
+    ];
+    let activeWorkspaceId = $state("1");
+
+    function getActiveWorkspace() {
+        return workspaces.find(w => w.id === activeWorkspaceId);
+    }
 
 	// Close dropdown when clicking outside
 	onMount(() => {
@@ -38,12 +42,12 @@
 	}
 
 	function handleWorkspaceClick(workspaceId: string) {
-		switchWorkspace(workspaceId);
+		activeWorkspaceId = workspaceId;
 		isOpen = false;
 	}
 
 	function handleAddWorkspace() {
-		openCreateVaultDialog();
+		if (openCreateVaultDialog) openCreateVaultDialog();
 		isOpen = false;
 	}
 
@@ -59,21 +63,6 @@
 				return FolderOpen;
 		}
 	}
-
-	function getSyncStatusLabel(status: string | undefined) {
-		switch (status) {
-			case "synced":
-				return "Synced";
-			case "syncing":
-				return "Syncing...";
-			case "offline":
-				return "Offline";
-			case "error":
-				return "Error";
-			default:
-				return "";
-		}
-	}
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -85,7 +74,7 @@
 		aria-label="Select workspace"
 		aria-expanded={isOpen}
 	>
-		<div class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color: {getWorkspaceColor(getActiveWorkspace())}">
+		<div class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color: {getActiveWorkspace()?.color || '#666'}">
 		</div>
 		<span class="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap leading-none">
 			{getActiveWorkspace()?.name || "No Workspace"}
@@ -98,40 +87,36 @@
 			<div class="px-4 py-3 border-b border-border">
 				<span class="text-xs font-semibold text-white/60 uppercase tracking-wide">Vaults</span>
 			</div>
+            
+            <div class="p-2 space-y-1">
+                {#each workspaces as workspace}
+                    <button
+                        class="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-white/5 transition-colors text-left group"
+                        onclick={() => handleWorkspaceClick(workspace.id)}
+                    >
+                        <div class="p-1.5 rounded-md bg-white/5 text-white/80 group-hover:text-white transition-colors">
+                            <svelte:component this={getIconComponent(workspace.sourceType)} size={14} />
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="text-sm font-medium text-white truncate">{workspace.name}</div>
+                            <div class="text-[10px] text-white/40 truncate capitalize">{workspace.sourceType}</div>
+                        </div>
+                        {#if activeWorkspaceId === workspace.id}
+                            <Check size={14} class="text-primary" />
+                        {/if}
+                    </button>
+                {/each}
+            </div>
 
-			<div class="p-2 max-h-80 overflow-y-auto">
-				{#each workspaceState.workspaces as workspace (workspace.id)}
-					{@const IconComponent = getIconComponent(workspace.sourceType)}
-					<button
-						class="flex items-center justify-between w-full px-3 py-2.5 bg-transparent border-none rounded-lg text-white text-[13px] cursor-pointer transition-all duration-150 mb-1 hover:bg-white/[0.08] {workspace.id === getActiveWorkspace()?.id ? 'bg-white/10' : ''}"
-						onclick={() => handleWorkspaceClick(workspace.id)}
-					>
-						<div class="flex items-center gap-2.5 flex-1 min-w-0">
-							<div
-								class="w-1.5 h-1.5 rounded-full shrink-0"
-								style="background-color: {workspace.color || '#3b82f6'}"
-							></div>
-							<IconComponent size={16} class="text-white/70 shrink-0" />
-							<div class="flex flex-col items-start gap-0.5 flex-1 min-w-0">
-								<span class="font-medium overflow-hidden text-ellipsis text-left whitespace-nowrap w-full">{workspace.name}</span>
-								<span class="text-[11px] text-white/50">
-									{getSyncStatusLabel(workspace.syncStatus)}
-								</span>
-							</div>
-						</div>
-						{#if workspace.id === getActiveWorkspace()?.id}
-							<Check size={16} class="text-blue-500 shrink-0" />
-						{/if}
-					</button>
-				{/each}
-			</div>
-
-			<div class="p-2 border-t border-border">
-				<button class="flex items-center justify-center gap-2 w-full px-3 py-2.5 bg-transparent border border-dashed border-border rounded-lg text-white/70 text-[13px] font-medium cursor-pointer transition-all duration-150 hover:bg-white/5 hover:border-border hover:text-white" onclick={handleAddWorkspace}>
-					<Plus size={16} />
-					<span>Add Vault</span>
-				</button>
-			</div>
-		</div>
-	{/if}
+            <div class="p-2 border-t border-border">
+                <button
+                    class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-white/5 transition-colors text-left text-sm text-white/60 hover:text-white"
+                    onclick={handleAddWorkspace}
+                >
+                    <Plus size={14} />
+                    <span>Add New Vault</span>
+                </button>
+            </div>
+        </div>
+    {/if}
 </div>

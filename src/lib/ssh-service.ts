@@ -56,8 +56,8 @@ export interface SSHConnectionConfig {
   hostname: string;
   port: number;
   username: string;
-  auth_method: 'Password' | 'PublicKey' | 'Agent';
-  private_key_path?: string;
+  authMethod: 'Password' | 'PublicKey' | 'Agent';
+  privateKeyPath?: string;
   password?: string;
 }
 
@@ -65,29 +65,29 @@ export interface SSHConnectionState {
   id: string;
   status: 'Connecting' | 'Connected' | 'Disconnected' | 'Error';
   error?: string;
-  last_activity: string;
+  lastActivity: string;
 }
 
 export interface TerminalSession {
   id: string;
-  connection_id: string;
+  connectionId: string;
   size: {
     cols: number;
     rows: number;
-    pixel_width: number;
-    pixel_height: number;
+    pixelWidth: number;
+    pixelHeight: number;
   };
-  is_active: boolean;
-  created_at: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 /**
  * SSH Event types from the backend
  */
 export interface SSHEvent {
-  connection_id: string;
-  terminal_id?: string;
-  event_type: 'Connected' | 'Disconnected' | 'Data' | 'Error' | 'ChannelSuccess' | 'ChannelFailure';
+  connectionId: string;
+  terminalId?: string;
+  eventType: 'Connected' | 'Disconnected' | 'Data' | 'Error' | 'ChannelSuccess' | 'ChannelFailure';
   data?: string;
   error?: string;
 }
@@ -210,7 +210,7 @@ export async function quickConnectSSH(
     hostname,
     port,
     username,
-    auth_method: 'Password',
+    authMethod: 'Password',
     password,
   };
 

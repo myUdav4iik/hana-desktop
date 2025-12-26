@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OAuthTokens {
     pub access_token: String,
     pub token_type: String,
@@ -10,6 +11,7 @@ pub struct OAuthTokens {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UserInfo {
     #[serde(deserialize_with = "deserialize_string_or_number")]
     pub sub: String,
@@ -35,6 +37,7 @@ where
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenExchangeRequest {
     pub grant_type: String,
     pub code: String,
@@ -44,6 +47,7 @@ pub struct TokenExchangeRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RefreshTokenRequest {
     pub grant_type: String,
     pub refresh_token: String,
@@ -51,6 +55,7 @@ pub struct RefreshTokenRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RevokeTokenRequest {
     pub token: String,
     pub token_type_hint: String,
@@ -58,6 +63,7 @@ pub struct RevokeTokenRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OAuthError {
     pub error: String,
     pub error_description: Option<String>,

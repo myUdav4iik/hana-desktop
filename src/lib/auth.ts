@@ -5,7 +5,7 @@ export interface UserInfo {
   sub: string;
   name?: string;
   email?: string;
-  email_verified?: boolean;
+  emailVerified?: boolean;
   picture?: string;
 }
 
@@ -16,7 +16,7 @@ export interface OAuthCallbackPayload {
 
 export interface OAuthErrorPayload {
   error: string;
-  error_description: string;
+  errorDescription: string;
 }
 
 /**
@@ -123,8 +123,8 @@ export function setupOAuthListeners(
     "oauth-error",
     (event) => {
       console.log("[DEBUG] Received oauth-error event:", event.payload);
-      const { error, error_description } = event.payload;
-      onError(`${error}: ${error_description}`);
+      const { error, errorDescription } = event.payload;
+      onError(`${error}: ${errorDescription}`);
     }
   );
 

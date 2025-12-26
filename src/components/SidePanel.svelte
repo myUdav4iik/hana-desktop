@@ -40,7 +40,7 @@
 </script>
 
   <div
-    class="absolute inset-2 rounded-xl w-80 bg-titlebar-background backdrop-blur-sm z-10 {activePanel ? 'translate-x-0 scale-100' : '-translate-x-[calc(100%+0.5rem)] scale-80 blur-xl'} transition-all duration-300 overflow-hidden"
+    class="absolute inset-2 rounded-xl w-80 bg-titlebar-background backdrop-blur-sm z-10 {activePanel ? '' : '-translate-x-[calc(100%+0.5rem)] scale-80 blur-xl'} transition-all duration-300 overflow-hidden"
   >
     <div class="flex items-center border-b justify-between p-4 backdrop-blur-sm">
       <h2 class="text-lg font-semibold">{panelTitles[lastActivePanel || "hosts"] || lastActivePanel}</h2>

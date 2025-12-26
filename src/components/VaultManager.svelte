@@ -3,12 +3,44 @@
   import Button from "./ui/Button.svelte";
   import CreateVaultDialog from "./CreateVaultDialog.svelte";
   import VaultConflictDialog from "./VaultConflictDialog.svelte";
-  import { vaultState, deleteVault, syncVault, syncCloudVaults, loadVaults } from "../states/vault.svelte";
-  import type { VaultState } from "../types/vault";
+
+  // Mock types for UI only
+  interface VaultState {
+    id: string;
+    name: string;
+    storageType: 'local' | 'cloud' | 'self-hosted';
+    syncStatus: 'idle' | 'syncing' | 'conflict' | 'error';
+    secretsCount?: number;
+    isDirty?: boolean;
+  }
 
   let showCreateDialog = $state(false);
   let conflictVault = $state<VaultState | null>(null);
   let isSyncing = $state(false);
+  
+  // Mock data for UI demonstration
+  let vaults = $state<VaultState[]>([
+    {
+      id: "1",
+      name: "Personal Vault",
+      storageType: "cloud",
+      syncStatus: "idle",
+      secretsCount: 12,
+      isDirty: false
+    },
+    {
+      id: "2",
+      name: "Work Vault",
+      storageType: "local",
+      syncStatus: "idle",
+      secretsCount: 5,
+      isDirty: true
+    }
+  ]);
+
+  let activeVaultId = $state<string | null>("1");
+  let error = $state<string | null>(null);
+  let isLoading = $state(false);
 
   function getStorageIcon(storageType: string) {
     switch (storageType) {
@@ -51,49 +83,25 @@
   }
 
   async function handleSyncVault(vaultId: string) {
-    try {
-      const result = await syncVault(vaultId);
-      if (result === "conflict") {
-        const vault = vaultState.vaults.find(v => v.id === vaultId);
-        if (vault) {
-          conflictVault = vault;
-        }
-      }
-    } catch (error) {
-      console.error("Failed to sync vault:", error);
-    }
+    // UI only
+    console.log("Sync vault", vaultId);
   }
 
   async function handleSyncAll() {
-    try {
-      isSyncing = true;
-      await syncCloudVaults();
-      await loadVaults();
-    } catch (error) {
-      console.error("Failed to sync vaults:", error);
-    } finally {
+    // UI only
+    isSyncing = true;
+    setTimeout(() => {
       isSyncing = false;
-    }
+    }, 1000);
   }
 
   async function handleDeleteVault(vaultId: string) {
-    const vault = vaultState.vaults.find(v => v.id === vaultId);
-    if (!vault) return;
-
-    const confirmed = confirm(`Are you sure you want to delete vault "${vault.name}"?`);
-    if (!confirmed) return;
-
-    try {
-      await deleteVault(vaultId);
-    } catch (error) {
-      console.error("Failed to delete vault:", error);
-      alert("Failed to delete vault: " + (error instanceof Error ? error.message : error));
-    }
+    // UI only
+    console.log("Delete vault", vaultId);
   }
 
   function handleConflictResolved() {
     conflictVault = null;
-    loadVaults();
   }
 </script>
 
@@ -110,10 +118,10 @@
       <Button
         variant="ghost"
         onclick={handleSyncAll}
-        disabled={isSyncing || vaultState.isSyncing}
+        disabled={isSyncing}
         class="flex items-center gap-2"
       >
-        <RefreshCw size={16} class={isSyncing || vaultState.isSyncing ? "animate-spin" : ""} />
+        <RefreshCw size={16} class={isSyncing ? "animate-spin" : ""} />
         Sync All
       </Button>
       <Button
@@ -128,19 +136,19 @@
   </div>
 
   <!-- Error Display -->
-  {#if vaultState.error}
+  {#if error}
     <div class="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
       <AlertCircle size={16} class="mt-0.5 flex-shrink-0" />
-      <span>{vaultState.error}</span>
+      <span>{error}</span>
     </div>
   {/if}
 
   <!-- Loading State -->
-  {#if vaultState.isLoading}
+  {#if isLoading}
     <div class="flex items-center justify-center h-64">
       <RefreshCw size={24} class="animate-spin text-muted-foreground" />
     </div>
-  {:else if vaultState.vaults.length === 0}
+  {:else if vaults.length === 0}
     <!-- Empty State -->
     <div class="flex flex-col items-center justify-center h-64 text-center">
       <Database size={48} class="text-muted-foreground mb-4" />
@@ -160,11 +168,11 @@
   {:else}
     <!-- Vault List -->
     <div class="flex-1 overflow-y-auto space-y-3">
-      {#each vaultState.vaults as vault (vault.id)}
+      {#each vaults as vault (vault.id)}
         <div
           class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors"
-          class:ring-2={vaultState.activeVaultId === vault.id}
-          class:ring-primary={vaultState.activeVaultId === vault.id}
+          class:ring-2={activeVaultId === vault.id}
+          class:ring-primary={activeVaultId === vault.id}
         >
           <div class="flex items-start justify-between">
             <div class="flex items-start gap-3 flex-1">

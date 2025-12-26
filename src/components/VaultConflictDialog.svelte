@@ -2,9 +2,17 @@
   import { X, AlertCircle, Cloud, HardDrive } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
   import Input from "./ui/Input.svelte";
-  import { resolveVaultConflict } from "../states/vault.svelte";
-  import type { VaultState, ConflictStrategy } from "../types/vault";
   import { cn } from "$lib/utils";
+
+  // Mock types
+  interface VaultState {
+    id: string;
+    name: string;
+    storageType: 'local' | 'cloud' | 'self-hosted';
+    syncStatus: 'idle' | 'syncing' | 'conflict' | 'error';
+  }
+  
+  type ConflictStrategy = "keep-local" | "keep-remote" | "auto-merge";
 
   interface Props {
     isOpen: boolean;
@@ -27,11 +35,8 @@
       isResolving = true;
       error = null;
 
-      await resolveVaultConflict(
-        vault.id,
-        selectedStrategy,
-        selectedStrategy === "auto-merge" ? password : undefined
-      );
+      // Mock resolve
+      console.log("Resolve conflict", { vaultId: vault.id, selectedStrategy });
 
       onResolved();
       onClose();
@@ -99,130 +104,58 @@
           </div>
         {/if}
 
-        <div class="p-4 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
-          <p class="text-sm text-foreground mb-2">
-            This vault has been modified on another device while you had local changes.
-          </p>
-          <p class="text-xs text-muted-foreground">
-            Choose how to resolve this conflict:
+        <div class="p-4 rounded-lg bg-secondary/30 border border-border">
+          <p class="text-sm text-foreground">
+            This vault has been modified on another device since your last sync.
+            Please choose how you want to resolve this conflict.
           </p>
         </div>
 
-        <!-- Strategy Options -->
         <div class="space-y-3">
-          <!-- Keep Remote -->
-          <label
-            class={cn("flex items-start gap-3 p-4 rounded-lg border transition-all cursor-pointer", 
-              selectedStrategy === "keep-remote" && "border-primary bg-primary/5",
-              selectedStrategy !== "keep-remote" && "border-border"
+          <button
+            class={cn(
+              "w-full p-4 rounded-lg border text-left transition-all",
+              selectedStrategy === "keep-remote"
+                ? "bg-primary/10 border-primary ring-1 ring-primary"
+                : "bg-background border-border hover:bg-secondary/30"
             )}
+            onclick={() => selectedStrategy = "keep-remote"}
           >
-            <input
-              type="radio"
-              name="strategy"
-              value="keep-remote"
-              bind:group={selectedStrategy}
-              class="mt-1"
-            />
-            <div class="flex-1">
-              <div class="flex items-center gap-2 mb-1">
-                <Cloud size={16} class="text-blue-400" />
-                <span class="font-medium text-foreground">Keep Remote Version</span>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                Discard your local changes and use the version from the cloud
-              </p>
+            <div class="flex items-center gap-3 mb-1">
+              <Cloud size={18} class={selectedStrategy === "keep-remote" ? "text-primary" : "text-muted-foreground"} />
+              <span class="font-medium text-foreground">Keep Cloud Version</span>
             </div>
-          </label>
+            <p class="text-xs text-muted-foreground ml-7">
+              Discard local changes and use the version from the cloud.
+            </p>
+          </button>
 
-          <!-- Keep Local -->
-          <label
-            class={cn("flex items-start gap-3 p-4 rounded-lg border transition-all cursor-pointer", selectedStrategy === "keep-local" && "border-primary bg-primary/5",
-              selectedStrategy !== "keep-local" && "border-border"
+          <button
+            class={cn(
+              "w-full p-4 rounded-lg border text-left transition-all",
+              selectedStrategy === "keep-local"
+                ? "bg-primary/10 border-primary ring-1 ring-primary"
+                : "bg-background border-border hover:bg-secondary/30"
             )}
+            onclick={() => selectedStrategy = "keep-local"}
           >
-            <input
-              type="radio"
-              name="strategy"
-              value="keep-local"
-              bind:group={selectedStrategy}
-              class="mt-1"
-            />
-            <div class="flex-1">
-              <div class="flex items-center gap-2 mb-1">
-                <HardDrive size={16} class="text-green-400" />
-                <span class="font-medium text-foreground">Keep Local Version</span>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                Overwrite the cloud version with your local changes
-              </p>
+            <div class="flex items-center gap-3 mb-1">
+              <HardDrive size={18} class={selectedStrategy === "keep-local" ? "text-primary" : "text-muted-foreground"} />
+              <span class="font-medium text-foreground">Keep Local Version</span>
             </div>
-          </label>
-
-          <!-- Auto Merge (Disabled for now) -->
-          <label
-            class="flex items-start gap-3 p-4 rounded-lg border border-border opacity-50 cursor-not-allowed"
-          >
-            <input
-              type="radio"
-              name="strategy"
-              value="auto-merge"
-              disabled
-              class="mt-1"
-            />
-            <div class="flex-1">
-              <div class="flex items-center gap-2 mb-1">
-                <AlertCircle size={16} class="text-purple-400" />
-                <span class="font-medium text-foreground">Auto Merge</span>
-                <span class="text-xs px-2 py-0.5 rounded bg-secondary text-muted-foreground">
-                  Coming soon
-                </span>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                Automatically merge both versions (requires vault password)
-              </p>
-            </div>
-          </label>
-        </div>
-
-        {#if selectedStrategy === "auto-merge"}
-          <div class="space-y-2">
-            <label for="mergePassword" class="text-sm font-medium text-foreground">
-              Vault Password (required for merge)
-            </label>
-            <Input
-              id="mergePassword"
-              type="password"
-              bind:value={password}
-              placeholder="Enter vault password"
-              disabled={isResolving}
-              onkeydown={handleKeyDown}
-            />
-          </div>
-        {/if}
-
-        <div class="p-3 rounded-lg bg-blue-500/5 border border-blue-500/20">
-          <p class="text-xs text-muted-foreground">
-            <strong class="text-foreground">Tip:</strong> To avoid conflicts in the future, ensure
-            you sync before making changes or use auto-sync.
-          </p>
+            <p class="text-xs text-muted-foreground ml-7">
+              Overwrite the cloud version with your local changes.
+            </p>
+          </button>
         </div>
       </div>
 
       <!-- Footer -->
-      <div class="flex items-center justify-end gap-3 p-6 border-t border-border">
-        <Button
-          variant="ghost"
-          onclick={onClose}
-          disabled={isResolving}
-        >
+      <div class="p-6 border-t border-border flex justify-end gap-3">
+        <Button variant="ghost" onclick={onClose} disabled={isResolving}>
           Cancel
         </Button>
-        <Button
-          variant="primary"
-          onclick={handleResolve}
-          disabled={isResolving || (selectedStrategy === "auto-merge" && !password.trim())}
-        >
+        <Button variant="primary" onclick={handleResolve} disabled={isResolving}>
           {isResolving ? "Resolving..." : "Resolve Conflict"}
         </Button>
       </div>

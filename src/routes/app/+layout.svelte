@@ -9,10 +9,8 @@
     X,
     Home,
     Terminal as TerminalIcon,
-    Settings,
   } from "@lucide/svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { goto } from "$app/navigation";
 
   // Import modular components
   import TabBar from "../../components/TabBar.svelte";
@@ -22,14 +20,9 @@
   import WorkspaceSelector from "../../components/WorkspaceSelector.svelte";
   import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
   import type { Tab } from "../../types/tab";
-  import Button from "../../components/ui/Button.svelte";
-  import { loadWorkspaces } from "../../states/workspace.svelte";
-  import { loadVaults, syncCloudVaults } from "../../states/vault.svelte";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
-  import { isAuthenticated, validateSession, logout } from "../../lib/auth";
 
   let isMac: boolean = $state(false);
-  let showSessionExpiredDialog = $state(false);
   const appWindow = getCurrentWindow();
 
   /**
@@ -38,57 +31,7 @@
    */
   onMount(async () => {
     isMac = (await invoke("platform")) === "macos";
-
-    // Load workspaces from backend
-    await loadWorkspaces();
-
-    // Load vaults
-    await loadVaults();
-
-    // Validate session and sync cloud vaults if authenticated
-    try {
-      const authenticated = await isAuthenticated();
-      if (authenticated) {
-        console.log("[AUTH] User has stored credentials, validating session...");
-        const sessionValid = await validateSession();
-        
-        if (sessionValid) {
-          console.log("[AUTH] Session is valid");
-          console.log("[VAULTS] Syncing cloud vaults...");
-          const syncedIds = await syncCloudVaults();
-          console.log(`[VAULTS] Synced ${syncedIds.length} cloud vaults`);
-        } else {
-          console.log("[AUTH] Session expired, prompting for re-login");
-          showSessionExpiredDialog = true;
-        }
-      }
-    } catch (error) {
-      console.error("[AUTH] Failed to validate session:", error);
-      // Show session expired dialog on validation errors
-      showSessionExpiredDialog = true;
-    }
   });
-
-  /**
-   * Handle re-login action from session expired dialog
-   */
-  async function handleReLogin() {
-    try {
-      // Clear any stale auth data
-      await logout();
-    } catch (error) {
-      console.error("Error during logout:", error);
-    }
-    // Navigate to onboarding for fresh login
-    goto("/onboarding");
-  }
-
-  /**
-   * Handle continue without login
-   */
-  function handleContinueOffline() {
-    showSessionExpiredDialog = false;
-  }
 
   // ============================================
   // Sidebar Panel State Management
@@ -121,7 +64,7 @@
   // Tab State Management
   // ============================================
 
-  let activeTabId = $state("welcome");
+  let activeTabId = $state("home");
   let isTransitioning = $state(false);
 
   /**
@@ -136,19 +79,7 @@
       type: "static",
       closable: false,
       condensed: true,
-    },
-    {
-      id: "terminal-1",
-      title: "root@server1",
-      icon: TerminalIcon,
-      type: "dynamic",
-      closable: true,
-      internalState: {
-        currentView: "host-list",
-        connectedHost: null,
-        isConnected: false,
-      },
-    },
+    }
   ]);
 
   /**
@@ -292,6 +223,9 @@
   }
 </script>
 
+<!-- <div class="fixed inset-0 z-50 bg-titlebar-background">
+
+</div> -->
 <div
   class="antialiased absolute inset-0 flex flex-col h-screen bg-titlebar-background"
 >
@@ -374,29 +308,3 @@
   isOpen={showCreateVaultDialog}
   onClose={() => showCreateVaultDialog = false}
 />
-
-<!-- Session Expired Dialog -->
-{#if showSessionExpiredDialog}
-  <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-    <div class="bg-zinc-800 rounded-xl p-6 max-w-md mx-4 shadow-2xl border border-zinc-700">
-      <h2 class="text-xl font-semibold text-white mb-2">Session Expired</h2>
-      <p class="text-zinc-400 mb-6">
-        Your session has expired. Please sign in again to continue using cloud features like vault sync.
-      </p>
-      <div class="flex gap-3 justify-end">
-        <Button 
-          variant="secondary" 
-          onclick={handleContinueOffline}
-        >
-          Continue Offline
-        </Button>
-        <Button 
-          variant="primary" 
-          onclick={handleReLogin}
-        >
-          Sign In
-        </Button>
-      </div>
-    </div>
-  </div>
-{/if}

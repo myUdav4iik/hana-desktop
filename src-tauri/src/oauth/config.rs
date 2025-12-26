@@ -33,22 +33,22 @@ impl OAuthConfig {
 
     /// Get the authorization endpoint URL
     pub fn authorization_endpoint(&self) -> String {
-        format!("{}/api/oauth/authorize", self.base_uri)
+        format!("{}/api/v1/oauth/authorize", self.base_uri)
     }
 
     /// Get the token endpoint URL
     pub fn token_endpoint(&self) -> String {
-        format!("{}/api/oauth/token", self.base_uri)
+        format!("{}/api/v1/oauth/token", self.base_uri)
     }
 
     /// Get the userinfo endpoint URL
     pub fn userinfo_endpoint(&self) -> String {
-        format!("{}/api/oauth/userinfo", self.base_uri)
+        format!("{}/api/v1/oauth/userinfo", self.base_uri)
     }
 
     /// Get the revoke endpoint URL
     pub fn revoke_endpoint(&self) -> String {
-        format!("{}/api/oauth/revoke", self.base_uri)
+        format!("{}/api/v1/oauth/revoke", self.base_uri)
     }
 
     /// Load configuration from environment or use defaults
@@ -85,7 +85,7 @@ mod tests {
         let config = OAuthConfig::production();
         assert_eq!(config.client_id, "hana-desktop");
         assert_eq!(config.redirect_uri, "hanassh://callback");
-        assert_eq!(config.authorization_endpoint(), "https://hanassh.com/api/oauth/authorize");
+        assert_eq!(config.authorization_endpoint(), "https://hanassh.com/api/v1/oauth/authorize");
     }
 
     #[test]
@@ -93,6 +93,6 @@ mod tests {
         let config = OAuthConfig::development();
         assert_eq!(config.client_id, "hana-desktop-dev");
         assert_eq!(config.redirect_uri, "hanassh-dev://callback");
-        assert_eq!(config.token_endpoint(), "http://localhost:3000/api/oauth/token");
+        assert_eq!(config.token_endpoint(), "http://localhost:3000/api/v1/oauth/token");
     }
 }

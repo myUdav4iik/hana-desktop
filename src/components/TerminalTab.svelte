@@ -157,12 +157,12 @@
    */
   function handleSSHEvent(event: SSHEvent) {
     // Only handle events for this terminal session
-    if (event.connection_id !== tab.internalState?.connectionId) return;
+    if (event.connectionId !== tab.internalState?.connectionId) return;
 
-    // For Data events, also check terminal_id to avoid duplication across tabs
-    if (event.event_type === "Data" && event.terminal_id !== tab.internalState?.terminalId) return;
+    // For Data events, also check terminalId to avoid duplication across tabs
+    if (event.eventType === "Data" && event.terminalId !== tab.internalState?.terminalId) return;
 
-    switch (event.event_type) {
+    switch (event.eventType) {
       case "Data":
         // Write data to terminal
         if (terminal && event.data) {

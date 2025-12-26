@@ -64,6 +64,8 @@ impl OAuthClient {
             redirect_uri: self.config.redirect_uri.clone(),
         };
 
+        dbg!("{}", &request);
+
         let response = self
             .http_client
             .post(&self.config.token_endpoint())
