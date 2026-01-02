@@ -44,7 +44,12 @@
         currentStep++;
         isTransitioning = false;
       }, 300);
-    }
+    } else {{
+      isFinished = true;
+      setTimeout(() => {
+        onFinishOnboarding();
+      }, 500);
+    }}
   }
 
   function prevStep() {
@@ -57,20 +62,11 @@
     }
   }
 
-  function goToApp() {
-    onFinishOnboarding();
-    goto("/app");
-  }
-
-  function skipOnboarding() {
-    onFinishOnboarding();
-    goto("/app");
-  }
-
   const store = new LazyStore("store.json");
 
   async function onFinishOnboarding() {
     await store.set("initialized", true);
+    goto("/app");
   }
 
   async function logIn() {
@@ -130,7 +126,7 @@
   });
 </script>
 
-<div class={cn("fixed inset-0 z-50 bg-titlebar-background", isFinished ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none")}>
+<div class={cn("fixed inset-0 z-50 bg-titlebar-background transition-opacity duration-500", isFinished ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none")}>
 
 </div>
 <div
@@ -174,6 +170,8 @@
             Sign in with Hana Account
           {/if}
         </Button>
+        <br>
+        <Button variant="ghost" onclick={onFinishOnboarding}>Skip sign in</Button>
 
         <!-- Debug OAuth Callback Input -->
         <div class="mt-4">

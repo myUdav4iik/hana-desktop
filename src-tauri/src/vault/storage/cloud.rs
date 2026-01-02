@@ -1,0 +1,158 @@
+use hana_vault::{Result, Vault, VaultError, VaultStorage};
+use reqwest::header::{ACCEPT, AUTHORIZATION};
+use sha2::{Digest, Sha256};
+use tauri::async_runtime::block_on;
+
+use crate::{get_config_env, oauth::TokenStorage};
+
+pub struct CloudStorage {
+    access_token: String,
+    id: String,
+    name: String,
+    base_uri: String,
+}
+
+impl CloudStorage {
+    pub fn new(
+        id: impl Into<String>,
+        access_token: impl Into<String>,
+        name: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            access_token: access_token.into(),
+            name: name.into(),
+            base_uri: get_config_env!("HANA_BASE_URI").or(Some("https://hanassh.com".to_string())).unwrap(),
+        }
+    }
+}
+
+impl VaultStorage for CloudStorage {
+    fn fetch(&self, password: &str) -> Result<Vault> {
+        let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
+        let client = reqwest::Client::new();
+
+        let response = block_on(async {
+            client
+                .get(&url)
+                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
+                .header(ACCEPT, "application/octet-stream")
+                .send()
+                .await
+        })
+        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+
+        if !response.status().is_success() {
+            return Err(VaultError::NotFound(format!(
+                "Failed to fetch vault: {}",
+                response.status()
+            )));
+        }
+
+        let headers = response.headers().clone();
+        let bytes = block_on(response.bytes())
+            .map_err(|e| VaultError::NotFound(format!("Failed to read bytes: {}", e)))?;
+
+        // Verify hash
+        let server_hash = headers
+            .get("X-Vault-Hash")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("");
+
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let computed_hash = hex::encode(hasher.finalize());
+
+        if !server_hash.is_empty() && computed_hash != server_hash {
+            return Err(VaultError::NotFound(
+                "Hash mismatch: data corruption detected".to_string(),
+            ));
+        }
+
+        Vault::load_from_bytes(&bytes, password)
+    }
+
+    fn save(&self, _vault: &Vault) -> Result<()> {
+        // Placeholder implementation
+        Err(VaultError::NotFound(
+            "Cloud storage save not implemented".to_string(),
+        ))
+    }
+
+    fn delete(&self) -> Result<()> {
+        let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
+        let client = reqwest::Client::new();
+
+        let response = block_on(async {
+            client
+                .delete(&url)
+                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
+                .send()
+                .await
+        })
+        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+
+        if !response.status().is_success() {
+            return Err(VaultError::NotFound(format!(
+                "Failed to delete vault: {}",
+                response.status()
+            )));
+        }
+        Ok(())
+    }
+
+    fn get_name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn set_name(&self, _name: &str) -> () {
+        // Placeholder implementation
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct VaultMetadata {
+    id: String,
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct VaultListResponse {
+    vaults: Vec<VaultMetadata>,
+}
+
+pub async fn find_vaults(_app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn VaultStorage + Send>>> {
+    let access_token = TokenStorage::get_access_token()
+        .map_err(|e| VaultError::NotFound(format!("Failed to get access token: {}", e)))?;
+    let client = reqwest::Client::new();
+    let base_uri = get_config_env!("HANA_BASE_URI").or(Some("https://hanassh.com".to_string())).unwrap();
+    let response = client
+        .get(&format!("{}/api/v1/vaults", base_uri))
+        .header(AUTHORIZATION, format!("Bearer {}", access_token))
+        .send()
+        .await
+        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+
+    if !response.status().is_success() {
+        return Err(VaultError::NotFound(format!(
+            "Failed to list vaults: {}",
+            response.status()
+        )));
+    }
+
+    let list_response: VaultListResponse = response
+        .json()
+        .await
+        .map_err(|e| VaultError::NotFound(format!("Failed to parse vaults list: {}", e)))?;
+
+    let vaults: Vec<Box<dyn VaultStorage + Send>> = list_response
+        .vaults
+        .into_iter()
+        .map(|v| {
+            Box::new(CloudStorage::new(v.id, access_token.clone(), v.name))
+                as Box<dyn VaultStorage + Send>
+        })
+        .collect();
+
+    Ok(vaults)
+}

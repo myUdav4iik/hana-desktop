@@ -5,7 +5,7 @@ export interface UserInfo {
   sub: string;
   name?: string;
   email?: string;
-  emailVerified?: boolean;
+  email_verified?: string;
   picture?: string;
 }
 

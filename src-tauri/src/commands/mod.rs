@@ -4,5 +4,8 @@ pub use ssh_commands::*;
 pub mod auth_commands;
 pub use auth_commands::*;
 
+pub mod vault_commands;
+pub use vault_commands::*;
+
 pub mod misc_commands;
 pub use misc_commands::*;

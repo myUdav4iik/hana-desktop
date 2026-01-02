@@ -82,9 +82,11 @@ impl OAuthClient {
             return Err(format!("Token exchange failed: {}", error_text));
         }
 
-        let tokens: OAuthTokens = response
-            .json()
-            .await
+        let body_text = response.text().await.unwrap_or_default();
+
+        dbg!("{}", &body_text);
+
+        let tokens: OAuthTokens = serde_json::from_str(&body_text)
             .map_err(|e| format!("Failed to parse token response: {}", e))?;
 
         // Store tokens securely
@@ -150,8 +152,14 @@ impl OAuthClient {
             return Err(format!("Failed to fetch user info: {}", error_text));
         }
 
-        let body = response.text().await.map_err(|e| format!("Failed to read response: {}", e))?;
-        let user_info: UserInfo = serde_json::from_str(&body).map_err(|e| format!("Failed to parse JSON: {}", e))?;
+        let body = response
+            .text()
+            .await
+            .map_err(|e| format!("Failed to read response: {}", e))?;
+        let user_info: UserInfo =
+            serde_json::from_str(&body).map_err(|e| format!("Failed to parse JSON: {}", e))?;
+
+        dbg!("{}", &body);
 
         // Store user info
         TokenStorage::store_user_info(&user_info)?;

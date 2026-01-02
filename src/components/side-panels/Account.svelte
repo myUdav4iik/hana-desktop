@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { getUserInfo, fetchFreshUserInfo, type UserInfo } from "$lib/auth";
   import { openURL } from "$lib/misc";
   import Button from "../ui/Button.svelte";
@@ -30,6 +31,10 @@
       userInfo = freshInfo;
     } catch (error) {
       console.error("Failed to refresh user info:", error);
+      if (typeof error === "string" && error.includes("invalid_token")) {
+        goto("/onboarding");
+        // Handle invalid token case, e.g., prompt re-authentication
+      }
       // Keep the cached data if refresh fails
     } finally {
       isRefreshing = false;

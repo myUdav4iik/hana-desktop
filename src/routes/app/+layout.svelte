@@ -17,10 +17,11 @@
   import TabContent from "../../components/TabContent.svelte";
   import Sidebar from "../../components/Sidebar.svelte";
   import SidePanel from "../../components/SidePanel.svelte";
-  import WorkspaceSelector from "../../components/WorkspaceSelector.svelte";
+  import WorkspaceSelector from "../../components/VaultSelector.svelte";
   import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
+  import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
 
   let isMac: boolean = $state(false);
   const appWindow = getCurrentWindow();
@@ -222,6 +223,8 @@
     }
   }
 </script>
+
+<VaultWatcher />
 
 <!-- <div class="fixed inset-0 z-50 bg-titlebar-background">
 

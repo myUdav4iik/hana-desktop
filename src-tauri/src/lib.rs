@@ -1,11 +1,13 @@
 use std::sync::Arc;
-use tauri::{Emitter, TitleBarStyle, WebviewUrl, WebviewWindowBuilder, Manager};
+use tauri::{Emitter, Manager, TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::Mutex;
 
+mod utils;
 mod commands;
 mod oauth;
 mod ssh;
+mod vault;
 
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
@@ -99,7 +101,16 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
 
-            let start_urls = app.deep_link().get_current()?;
+            use crate::commands::VaultManagerState;
+
+            let start_urls = match app.deep_link().get_current() {
+                Ok(urls) => urls,
+                Err(e) => {
+                    println!("Failed to get current deep link: {}", e);
+                    None
+                }
+            };
+
             if let Some(urls) = start_urls {
                 // app was likely started by a deep link
                 println!("deep link URLs: {:?}", urls);
@@ -114,6 +125,10 @@ pub fn run() {
             let ssh_manager = SSHManager::new();
             ssh_manager.start_event_bridge(app.handle().clone());
             app.manage(Arc::new(Mutex::new(ssh_manager)) as SSHManagerState);
+
+            // Create a Vault manager and manage its state
+            let vault_manager = vault::manager::VaultManager::new();
+            app.manage(Arc::new(Mutex::new(vault_manager)) as VaultManagerState);
 
             app.manage(AuthState::new(OAuthConfig::load()));
 
@@ -141,8 +156,18 @@ pub fn run() {
             #[cfg(any(windows, target_os = "linux"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
-                app.deep_link().register_all()?;
+                if let Err(e) = app.deep_link().register_all() {
+                    println!("Failed to register deep link: {}", e);
+                }
             }
+            #[cfg(any(windows, target_os = "linux"))]
+            let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                    .title("Hana")
+                    .inner_size(1000.0, 600.0)
+                    .min_inner_size(700.0, 445.0)
+                    .resizable(true)
+                    .decorations(false)
+                    .accept_first_mouse(true);
 
             let _window = win_builder.build().map_err(|e| {
                 eprintln!("Failed to build the window: {}", e);
@@ -154,7 +179,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform,
             commands::misc_commands::open_url,
-
             commands::ssh_commands::create_ssh_connection,
             commands::ssh_commands::connect_ssh,
             commands::ssh_commands::disconnect_ssh,
@@ -174,7 +198,6 @@ pub fn run() {
             commands::ssh_commands::close_terminal_session,
             commands::ssh_commands::get_terminal_session,
             commands::ssh_commands::list_terminal_sessions,
-
             commands::auth_commands::start_oauth_login,
             commands::auth_commands::handle_oauth_callback,
             commands::auth_commands::is_authenticated,
@@ -184,7 +207,8 @@ pub fn run() {
             commands::auth_commands::validate_session,
             commands::auth_commands::logout,
             commands::auth_commands::get_authorization_status,
-            commands::auth_commands::debug_trigger_oauth_callback
+            commands::auth_commands::debug_trigger_oauth_callback,
+            commands::vault_commands::list_vaults,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

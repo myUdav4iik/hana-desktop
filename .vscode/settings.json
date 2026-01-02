@@ -1,3 +1,7 @@
 {
-  "svelte.enable-ts-plugin": true
+  "svelte.enable-ts-plugin": true,
+  "[rust]": {
+    "editor.tabSize": 4,
+    "editor.rulers": [100]
+  }
 }

@@ -1,0 +1,79 @@
+use hana_vault::{Result, Vault, VaultError, VaultStorage};
+use serde::Deserialize;
+use std::fs;
+use std::path::PathBuf;
+use tauri_plugin_store::StoreExt;
+
+pub struct FileStorage {
+    path: PathBuf,
+}
+
+impl FileStorage {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+}
+
+impl VaultStorage for FileStorage {
+    fn fetch(&self, password: &str) -> Result<Vault> {
+        let bytes = fs::read(&self.path).map_err(|e| hana_vault::VaultError::IoError(e))?;
+        Vault::load_from_bytes(&bytes, password)
+    }
+
+    fn save(&self, vault: &Vault) -> Result<()> {
+        let bytes = vault.export_to_bytes()?;
+        fs::write(&self.path, &bytes).map_err(|e| hana_vault::VaultError::IoError(e))
+    }
+
+    fn delete(&self) -> Result<()> {
+        if self.path.exists() {
+            fs::remove_file(&self.path).map_err(|e| hana_vault::VaultError::IoError(e))?;
+        }
+
+        Ok(())
+    }
+
+    fn get_name(&self) -> String {
+        self.path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Unnamed Vault")
+            .to_string()
+    }
+
+    fn set_name(&self, name: &str) -> () {
+        let mut new_path = self.path.clone();
+        new_path.set_file_name(name);
+        fs::rename(&self.path, &new_path).map_err(|e| hana_vault::VaultError::IoError(e)).ok();
+    }
+}
+
+pub fn find_vaults(app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn VaultStorage + Send>>> {
+    let store = app_handle.store("local_vaults_index.json").map_err(|e| hana_vault::VaultError::NotFound(e.to_string()))?;
+    // store contains a "vaults" prop (array of objects with two props: path and is_shared)
+    let vault_objects: Vec<VaultObject> = store
+        .get("vaults")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    let vault_paths: Vec<String> = vault_objects.iter()
+        .filter_map(|vault| {
+            vault.path.clone()
+        })
+        .collect();
+
+    let mut vaults: Vec<Box<dyn VaultStorage + Send>> = vec![];
+    // TODO: Return FileStorage (VaultStorage) instances instead of paths
+    vault_paths.iter().for_each(|vault_path| {
+        let vault = FileStorage::new(vault_path);
+        vaults.push(Box::new(vault));
+    });
+
+    Ok(vaults)
+}
+
+#[derive(Deserialize)]
+struct VaultObject {
+    path: Option<String>,
+    is_shared: Option<bool>,
+}

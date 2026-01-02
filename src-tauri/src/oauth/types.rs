@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OAuthTokens {
     pub access_token: String,
     pub token_type: String,
@@ -11,13 +10,13 @@ pub struct OAuthTokens {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct UserInfo {
     #[serde(deserialize_with = "deserialize_string_or_number")]
     pub sub: String,
     pub name: Option<String>,
     pub email: Option<String>,
-    pub email_verified: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_option_string_or_bool")]
+    pub email_verified: Option<String>,
     pub picture: Option<String>,
 }
 
@@ -36,8 +35,23 @@ where
     }
 }
 
+fn deserialize_option_string_or_bool<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    use serde_json::Value;
+
+    let value: Option<Value> = Option::deserialize(deserializer)?;
+    match value {
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(Value::Bool(b)) => Ok(Some(b.to_string())),
+        Some(Value::Null) | None => Ok(None),
+        _ => Ok(None),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TokenExchangeRequest {
     pub grant_type: String,
     pub code: String,
@@ -47,7 +61,6 @@ pub struct TokenExchangeRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RefreshTokenRequest {
     pub grant_type: String,
     pub refresh_token: String,
@@ -55,7 +68,6 @@ pub struct RefreshTokenRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RevokeTokenRequest {
     pub token: String,
     pub token_type_hint: String,
@@ -63,7 +75,6 @@ pub struct RevokeTokenRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OAuthError {
     pub error: String,
     pub error_description: Option<String>,

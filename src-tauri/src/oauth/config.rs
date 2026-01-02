@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::get_config_env;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OAuthConfig {
     pub base_uri: String,
@@ -55,12 +57,7 @@ impl OAuthConfig {
     /// Checks build-time env var first, then runtime, then defaults to production
     pub fn load() -> Self {
         // First check build-time environment variable (set during cargo build)
-        let base_uri = option_env!("HANA_BASE_URI")
-            .map(|s| s.to_string())
-            // Then check runtime environment variable
-            .or_else(|| std::env::var("HANA_BASE_URI").ok())
-            // Finally default to production
-            .unwrap_or_else(|| "https://hanassh.com".to_string());
+        let base_uri = get_config_env!("HANA_BASE_URI").or(Some("https://hanassh.com".to_string())).unwrap();
 
         Self::new(base_uri)
     }

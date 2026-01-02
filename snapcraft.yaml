@@ -1,0 +1,102 @@
+name: hana
+title: Hana
+icon: src-tauri/icons/256x256.png
+base: core22
+version: "0.1.0"
+summary: An open-source, modern SSH client. # 79 char long summary
+description: |
+  Hana is an open-source, modern SSH client. It provides a ton of useful features
+  such as sync, collaboration, SFTP support and more, all wrapped
+  in a beautiful and user-friendly interface.
+grade: stable
+confinement: strict
+website: https://hanassh.com/
+contact:
+  - me@mcjk.cc
+# TODO: Implement Hana-specific contact emails (for both general contact and issues)
+license: GPL-3.0+
+
+layout:
+  /usr/lib/$SNAPCRAFT_ARCH_TRIPLET/webkit2gtk-4.1:
+    bind: $SNAP/usr/lib/$SNAPCRAFT_ARCH_TRIPLET/webkit2gtk-4.1
+
+apps:
+  hana:
+    command: usr/bin/hana
+    desktop: usr/share/applications/Hana.desktop
+    extensions: [gnome]
+    plugs:
+      - network
+      - password-manager-service
+      - home
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - removable-media
+      - hardware-observe
+      - upower-observe
+      - power-control
+      # Add whatever plugs you need here, see https://snapcraft.io/docs/snapcraft-interfaces for more info.
+      # The gnome extension already includes [ desktop, desktop-legacy, gsettings, opengl, wayland, x11, mount-observe, calendar-service ]
+      - single-instance-plug # add this if you're using the single-instance plugin
+    slots:
+      # Add the slots you need to expose to other snaps
+      - single-instance # add this if you're using the single-instance plugin
+
+# Add these lines only if you're using the single-instance plugin
+# Check https://v2.tauri.app/plugin/single-instance/ for details
+slots:
+  single-instance:
+    interface: dbus
+    bus: session
+    name: org.com_hanassh_desktop.SingleInstance # Remember to change net_mydomain_MyApp to your app ID with "_" instead of "." and "-"
+
+plugs:
+  single-instance-plug:
+    interface: dbus
+    bus: session
+    name: org.com_hanassh_desktop.SingleInstance # Remember to change net_mydomain_MyApp to your app ID with "_" instead of "." and "-"
+
+# Ostrzeżenie: schemat „org.gnome.system.locale” ma ścieżkę „/system/locale/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+# Ostrzeżenie: schemat „org.gnome.system.proxy” ma ścieżkę „/system/proxy/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+# Ostrzeżenie: schemat „org.gnome.system.proxy.http” ma ścieżkę „/system/proxy/http/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+# Ostrzeżenie: schemat „org.gnome.system.proxy.https” ma ścieżkę „/system/proxy/https/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+# Ostrzeżenie: schemat „org.gnome.system.proxy.ftp” ma ścieżkę „/system/proxy/ftp/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+# Ostrzeżenie: schemat „org.gnome.system.proxy.socks” ma ścieżkę „/system/proxy/socks/”. Ścieżki zaczynające się od „/apps/”, „/desktop/” i „/system/” są przestarzałe.
+
+# package-repositories:
+#   - type: apt
+#     components: [main]
+#     suites: [noble]
+#     key-id: 78E1918602959B9C59103100F1831DDAFC42E99D
+#     url: http://ppa.launchpad.net/snappy-dev/snapcraft-daily/ubuntu
+
+parts:
+  build-app:
+    plugin: dump
+    build-snaps:
+      - node/20/stable
+      - rustup/latest/stable
+    build-packages:
+      - libwebkit2gtk-4.1-dev
+      - build-essential
+      - curl
+      - wget
+      - file
+      - libxdo-dev
+      - libssl-dev
+      - libayatana-appindicator3-dev
+      - librsvg2-dev
+      - dpkg
+    stage-packages:
+      - libwebkit2gtk-4.1-0
+      - libayatana-appindicator3-1
+    source: .
+    override-build: |
+      set -eu
+      npm install
+      rustup default stable
+      npm run tauri build -- --bundles deb
+      dpkg -x src-tauri/target/release/bundle/deb/*.deb $SNAPCRAFT_PART_INSTALL/
+      sed -i -e "s|Icon=hana|Icon=/usr/share/icons/hicolor/32x32/apps/hana.png|g" $SNAPCRAFT_PART_INSTALL/usr/share/applications/Hana.desktop
