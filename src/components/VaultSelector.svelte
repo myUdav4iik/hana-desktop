@@ -133,7 +133,15 @@
                 {vault.name}
               </div>
               <div class="text-[10px] text-white/40 truncate capitalize">
-                {vault.sourceType}
+                {#if vault.sourceType === 'local'}
+                  Local File
+                {:else if vault.sourceType === 'cloud'}
+                  Hana Cloud
+                {:else if vault.sourceType === 'syncServer'}
+                  Sync Server Vault
+                {:else}
+                  Unknown Location
+                {/if}
               </div>
             </div>
             {#if activeVaultIdState.value === vault.id}

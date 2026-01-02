@@ -35,7 +35,7 @@ impl VaultStorage for FileStorage {
 
     fn get_name(&self) -> String {
         self.path
-            .file_name()
+            .file_stem()
             .and_then(|name| name.to_str())
             .unwrap_or("Unnamed Vault")
             .to_string()
@@ -43,7 +43,7 @@ impl VaultStorage for FileStorage {
 
     fn set_name(&self, name: &str) -> () {
         let mut new_path = self.path.clone();
-        new_path.set_file_name(name);
+        new_path.set_file_name(format!("{}.hev", name));
         fs::rename(&self.path, &new_path).map_err(|e| hana_vault::VaultError::IoError(e)).ok();
     }
 }
@@ -51,6 +51,7 @@ impl VaultStorage for FileStorage {
 pub fn find_vaults(app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn VaultStorage + Send>>> {
     let store = app_handle.store("local_vaults_index.json").map_err(|e| hana_vault::VaultError::NotFound(e.to_string()))?;
     // store contains a "vaults" prop (array of objects with two props: path and is_shared)
+    // is_shared is a boolean indicating whether the vault is on a shared drive, not used for now
     let vault_objects: Vec<VaultObject> = store
         .get("vaults")
         .and_then(|v| serde_json::from_value(v).ok())
