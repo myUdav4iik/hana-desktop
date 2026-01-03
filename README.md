@@ -1,4 +1,3 @@
-# Hana Desktop
 ![Hana Desktop Promotional Banner](.github/assets/Banner.png)
 
 An SSH client that works on your terms.
@@ -7,7 +6,7 @@ An SSH client that works on your terms.
 You can easily explore the install options for your platform at [our official website](https://hanassh.com/download).
 
 ### macOS
-1. Download the .dmg file from [Releases](hana-ssh/hana-desktop/releases)
+1. Download the .dmg file from [Releases](https://github.com/hana-ssh/hana-desktop/releases)
 2. Open the file
 3. Move `Hana.app` to `Applications`
 
