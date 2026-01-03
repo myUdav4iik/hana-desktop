@@ -22,17 +22,11 @@
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
+  import { platformState } from "$lib/state.svelte";
 
-  let isMac: boolean = $state(false);
+  const isMac = platformState.value === "macos";
+  const isLinux = platformState.value === "linux";
   const appWindow = getCurrentWindow();
-
-  /**
-   * Fetch system platform information on component mount
-   * Used to determine if we should show macOS traffic lights or Windows controls
-   */
-  onMount(async () => {
-    isMac = (await invoke("platform")) === "macos";
-  });
 
   // ============================================
   // Sidebar Panel State Management
@@ -226,15 +220,13 @@
 
 <VaultWatcher />
 
-<!-- <div class="fixed inset-0 z-50 bg-titlebar-background">
-
-</div> -->
+<!-- <div class="fixed inset-0 z-50 bg-titlebar-background"></div> -->
 <div
   class="antialiased absolute inset-0 flex flex-col h-screen bg-titlebar-background"
 >
   <!-- Titlebar -->
   <div
-    class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1"
+    class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1 titlebar"
   >
     <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
     <div class={isMac ? "w-[80px]" : "w-[2px]"} data-tauri-drag-region></div>
@@ -278,7 +270,7 @@
 
   <!-- Main content area with spacing and rounded corners -->
   <div class="flex overflow-hidden flex-1">
-    <div class="w-14 flex flex-col justify-start">
+    <div class="w-14 flex flex-col justify-start sidebar">
       <!-- Sidebar Navigation -->
       <Sidebar {activePanel} onPanelToggle={togglePanel} />
     </div>
@@ -288,8 +280,8 @@
 
       <!-- Main content with blur effect when panel is open -->
       <div
-        class="h-full {activePanel
-          ? 'blur-sm pointer-events-none'
+        class="main-content h-full {activePanel
+          ? (isLinux ? "opacity-20" : "blur-sm") + ' pointer-events-none'
           : ''} transition-all duration-300"
       >
         <!-- Tab content with modular TabContent component -->
@@ -311,3 +303,45 @@
   isOpen={showCreateVaultDialog}
   onClose={() => showCreateVaultDialog = false}
 />
+
+<style>
+  @keyframes contentIn {
+    0% {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  .main-content {
+    animation: contentIn 0.2s ease-out;
+  }
+  @keyframes sidebarIn {
+    0% {
+      opacity: 0;
+      transform: translateX(-100%);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  .sidebar {
+    animation: sidebarIn 0.2s ease-out;
+  }
+  @keyframes titlebarIn {
+    0% {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .titlebar {
+    animation: titlebarIn 0.2s ease-out;
+  }
+</style>

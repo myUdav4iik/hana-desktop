@@ -33,7 +33,6 @@
       console.error("Failed to refresh user info:", error);
       if (typeof error === "string" && error.includes("invalid_token")) {
         goto("/onboarding");
-        // Handle invalid token case, e.g., prompt re-authentication
       }
       // Keep the cached data if refresh fails
     } finally {

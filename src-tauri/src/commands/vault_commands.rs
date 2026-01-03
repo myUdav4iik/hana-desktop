@@ -24,3 +24,28 @@ pub async fn list_vaults(app_handle: tauri::AppHandle, vault_manager: State<'_, 
 
   Ok(vaults_frontend)
 }
+
+#[tauri::command]
+pub async fn select_vault(vault_id: usize, vault_manager: State<'_, VaultManagerState>) -> Result<(), String> {
+  let mut manager = vault_manager.inner().lock().await;
+  if vault_id >= manager.get_cached_vaults().len() {
+    return Err("Invalid vault ID".to_string());
+  }
+  manager.set_selected_vault(vault_id);
+  Ok(())
+}
+
+#[tauri::command]
+pub async fn create_vault(
+    app_handle: tauri::AppHandle,
+    name: String,
+    vault_type: VaultType,
+    password: String,
+    config: Option<Value>,
+    vault_manager: State<'_, VaultManagerState>,
+) -> Result<(), String> {
+    let mut manager = vault_manager.inner().lock().await;
+    manager
+        .create_vault(app_handle, name, vault_type, password, config)
+        .await
+}

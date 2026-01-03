@@ -9,7 +9,7 @@
 
 {#if raster}
 <img
-  src="/logo.png"
+  src="/Logo.png"
   alt="Hana Logo"
   class={`aspect-square ${className}`}
 />

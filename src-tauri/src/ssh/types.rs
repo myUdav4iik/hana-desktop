@@ -4,6 +4,7 @@ use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SSHConnectionConfig {
     pub id: String,
     pub name: String,
@@ -58,6 +59,7 @@ impl AuthMethod {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SSHConnectionState {
     pub id: String,
     pub status: ConnectionStatus,
@@ -158,6 +160,7 @@ pub enum SSHEvent {
 
 /// Serializable version of SSHEvent for sending to the frontend
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SSHEventPayload {
     pub connection_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -228,6 +231,7 @@ impl SSHEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TerminalSession {
     pub id: String,
     pub connection_id: String,
@@ -237,6 +241,7 @@ pub struct TerminalSession {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TerminalSize {
     pub cols: u16,
     pub rows: u16,

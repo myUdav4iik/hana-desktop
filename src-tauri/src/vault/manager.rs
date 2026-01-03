@@ -1,11 +1,13 @@
 use hana_vault::{Result, Vault, VaultStorage};
 use tauri_plugin_store::StoreExt;
+use serde_json::Value;
 
 use crate::vault::storage::cloud;
 
 use super::storage::cloud::find_vaults as find_cloud_vaults;
 use super::storage::local::find_vaults as find_local_vaults;
 
+#[derive(serde::Deserialize, Debug, Clone)]
 pub enum VaultType {
     Local,
     Cloud,
@@ -29,6 +31,20 @@ impl VaultManager {
         }
     }
 
+    pub fn get_cached_vaults(&self) -> &Vec<VaultItem> {
+        &self.vaults
+    }
+
+    pub fn get_selected_vault(&self) -> Option<&VaultItem> {
+        self.vaults.get(self.selected_vault)
+    }
+
+    pub fn set_selected_vault(&mut self, index: usize) {
+        if index < self.vaults.len() {
+            self.selected_vault = index;
+        }
+    }
+
     async fn cache_vaults(&mut self, app_handle: tauri::AppHandle) {
         let local_vaults = find_local_vaults(&app_handle).ok();
         let cloud_vaults = find_cloud_vaults(&app_handle).await.ok();
@@ -48,6 +64,46 @@ impl VaultManager {
                 vault_type: VaultType::Cloud,
             }));
         }
+    }
+
+    pub async fn create_vault(
+        &mut self,
+        app_handle: tauri::AppHandle,
+        name: String,
+        vault_type: VaultType,
+        password: String,
+        config: Option<Value>,
+    ) -> std::result::Result<(), String> {
+        let storage: Box<dyn VaultStorage + Send> = match vault_type {
+            VaultType::Local => {
+                let path_str = config
+                    .as_ref()
+                    .and_then(|c| c.get("path"))
+                    .and_then(|v| v.as_str())
+                    .ok_or("Path is required for local vault creation".to_string())?;
+
+                let path = std::path::PathBuf::from(path_str);
+
+                Box::new(
+                    super::storage::local::create_vault(&app_handle, name, password, path)
+                        .map_err(|e| e.to_string())?,
+                )
+            }
+            VaultType::Cloud => Box::new(
+                super::storage::cloud::create_vault(&app_handle, name, password)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            ),
+        };
+
+        self.vaults.push(VaultItem {
+            storage,
+            vault_type,
+        });
+
+        self.selected_vault = self.vaults.len() - 1;
+
+        Ok(())
     }
 
     pub async fn get_vaults(&mut self, app_handle: tauri::AppHandle) -> &Vec<VaultItem> {

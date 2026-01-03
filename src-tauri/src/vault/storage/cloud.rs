@@ -156,3 +156,40 @@ pub async fn find_vaults(_app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn V
 
     Ok(vaults)
 }
+
+pub async fn create_vault(
+    _app_handle: &tauri::AppHandle,
+    name: String,
+    _password: String,
+) -> Result<CloudStorage> {
+    let access_token = TokenStorage::get_access_token()
+        .map_err(|e| VaultError::NotFound(format!("Failed to get access token: {}", e)))?;
+    let client = reqwest::Client::new();
+    let base_uri = get_config_env!("HANA_BASE_URI")
+        .or(Some("https://hanassh.com".to_string()))
+        .unwrap();
+
+    let response = client
+        .post(&format!("{}/api/v1/vaults", base_uri))
+        .header(AUTHORIZATION, format!("Bearer {}", access_token))
+        .json(&serde_json::json!({
+            "name": name,
+        }))
+        .send()
+        .await
+        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+
+    if !response.status().is_success() {
+        return Err(VaultError::NotFound(format!(
+            "Failed to create vault: {}",
+            response.status()
+        )));
+    }
+
+    let metadata: VaultMetadata = response
+        .json()
+        .await
+        .map_err(|e| VaultError::NotFound(format!("Failed to parse response: {}", e)))?;
+
+    Ok(CloudStorage::new(metadata.id, access_token, metadata.name))
+}

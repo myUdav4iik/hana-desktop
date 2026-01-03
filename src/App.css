@@ -121,9 +121,9 @@
 }
 
 :root {
-  --background: rgb(31, 31, 31);
+  --background: #1f1f1f;
   --foreground: white;
-  --titlebar-background: rgb(14, 14, 14);
+  --titlebar-background: #0e0e0e;
 
   --primary: #ffffff;
   --primary-foreground: #000000;
@@ -155,7 +155,7 @@
 }
 
 body {
-  @apply select-none bg-background text-foreground;
+  @apply select-none bg-titlebar-background text-foreground;
   font-family: 'Public Sans', 'PublicSans', 'system-ui', sans-serif;
 }
 

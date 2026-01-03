@@ -1,5 +1,6 @@
 use hana_vault::{Result, Vault, VaultError, VaultStorage};
 use serde::Deserialize;
+use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
 use tauri_plugin_store::StoreExt;
@@ -77,4 +78,37 @@ pub fn find_vaults(app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn VaultSto
 struct VaultObject {
     path: Option<String>,
     is_shared: Option<bool>,
+}
+
+pub fn create_vault(
+    app_handle: &tauri::AppHandle,
+    name: String,
+    password: String,
+    path: PathBuf,
+) -> Result<FileStorage> {
+    let vault = Vault::new(&name, &password).map_err(|e| VaultError::NotFound(e.to_string()))?;
+
+    let storage = FileStorage::new(path.clone());
+    storage.save(&vault)?;
+
+    let store = app_handle
+        .store("local_vaults_index.json")
+        .map_err(|e| hana_vault::VaultError::NotFound(e.to_string()))?;
+
+    let mut vaults_val = store.get("vaults").unwrap_or(json!([]));
+
+    if let Some(vaults_arr) = vaults_val.as_array_mut() {
+        vaults_arr.push(json!({
+            "path": path.to_string_lossy(),
+            "is_shared": false
+        }));
+    }
+
+    store
+        .set("vaults".to_string(), vaults_val);
+    store
+        .save()
+        .map_err(|e| hana_vault::VaultError::NotFound(e.to_string()))?;
+
+    Ok(storage)
 }

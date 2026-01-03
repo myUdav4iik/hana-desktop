@@ -38,10 +38,6 @@ use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn platform() -> String {
-    return std::env::consts::OS.to_string();
-}
 
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
@@ -200,7 +196,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            platform,
+            commands::misc_commands::platform,
             commands::misc_commands::open_url,
             commands::ssh_commands::create_ssh_connection,
             commands::ssh_commands::connect_ssh,
@@ -232,6 +228,8 @@ pub fn run() {
             commands::auth_commands::get_authorization_status,
             commands::auth_commands::debug_trigger_oauth_callback,
             commands::vault_commands::list_vaults,
+            commands::vault_commands::create_vault,
+            commands::vault_commands::select_vault,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

@@ -21,7 +21,7 @@
   <!-- Title bar area for dragging the window -->
 </div>
 <div
-  class="flex flex-col items-center justify-center h-screen bg-background relative"
+  class="flex flex-col items-center justify-center h-screen bg-titlebar-background relative"
   data-tauri-drag-region
 >
   <Logo class="size-24" />

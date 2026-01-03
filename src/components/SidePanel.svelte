@@ -2,6 +2,8 @@
   import { X } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
   import Account from "./side-panels/Account.svelte";
+  import { platformState } from "$lib/state.svelte";
+  import { cn } from "$lib/utils";
 
   let {
     activePanel,
@@ -18,6 +20,8 @@
     account: "Account",
     settings: "Settings",
   };
+
+  const isLinux = platformState.value === "linux"; // We need to disable some effects on Linux due to performance issues with WebKitGTK
 
   const panelOrder = ["hosts", "credentials", "files", "account", "settings"];
   
@@ -39,10 +43,11 @@
   });
 </script>
 
+<!-- the translate here when the sidepanel is incremented by 1.3rem because theres the inset which accounts for 0.5rem on both sides and then some because the sidepanel is blurred -->
   <div
-    class="absolute inset-2 rounded-xl w-80 bg-titlebar-background backdrop-blur-sm z-10 {activePanel ? '' : '-translate-x-[calc(100%+0.5rem)] scale-80 blur-xl'} transition-all duration-300 overflow-hidden"
+    class="absolute inset-2 rounded-xl w-80 bg-titlebar-background backdrop-blur-sm z-10 transform-gpu {activePanel ? '' : '-translate-x-[calc(100%+1.3rem)] scale-80 ' + (isLinux ? 'opacity-0' : 'blur-xl')} transition-all duration-300 overflow-hidden"
   >
-    <div class="flex items-center border-b justify-between p-4 backdrop-blur-sm">
+    <div class={cn("flex items-center border-b justify-between p-4", isLinux ? "bg-titlebar-background" : "backdrop-blur-sm")}>
       <h2 class="text-lg font-semibold">{panelTitles[lastActivePanel || "hosts"] || lastActivePanel}</h2>
       <!-- <Button variant="ghost" class="w-8 h-8 p-0 flex items-center justify-center" onclick={onClose}>
         <X size={16} />
@@ -51,7 +56,7 @@
     
     <div class="relative -z-10" style="height: calc(100% - 4rem);">
       <div 
-        class="transition-transform duration-300 ease-in-out"
+        class="transform-gpu transition-transform duration-300 ease-in-out"
         style="transform: translateY({getPanelTranslateY()}%);"
       >
         <!-- Hosts Panel -->
