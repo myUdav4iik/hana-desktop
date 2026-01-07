@@ -84,7 +84,9 @@
     {#each hosts as host}
       <button
         class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors text-left group"
-        onclick={() => connectToHost(host)}
+        onmouseup={(e) => {
+          connectToHost(host);
+        }}
       >
         <div class="flex items-center gap-3 mb-2">
           <div class="p-2 rounded-lg bg-primary/10 text-primary group-hover:bg-primary/20 transition-colors">

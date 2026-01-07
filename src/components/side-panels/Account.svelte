@@ -1,22 +1,57 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { getUserInfo, fetchFreshUserInfo, type UserInfo } from "$lib/auth";
+  import {
+    getUserInfo,
+    fetchFreshUserInfo,
+    type UserInfo,
+    validateSession,
+    startOAuthLogin,
+    setupOAuthListeners,
+  } from "$lib/auth";
   import { openURL } from "$lib/misc";
+  import { onDestroy, onMount } from "svelte";
   import Button from "../ui/Button.svelte";
 
   let userInfo = $state<UserInfo | null>(null);
+  let isLoggedIn = $state<boolean>(false);
   let isRefreshing = $state(false);
+  let cleanupListeners: (() => void) | null = null;
 
   $effect(() => {
     loadUserInfo();
+    validateSession().then((loggedIn) => {
+      isLoggedIn = loggedIn;
+    });
   });
+
+  onMount(async () => {
+    // Setup OAuth listeners
+    cleanupListeners = await setupOAuthListeners(
+      handleOAuthSuccess,
+      handleOAuthError
+    );
+  });
+
+  onDestroy(() => {
+    if (cleanupListeners) {
+      cleanupListeners();
+    }
+  });
+
+  async function handleOAuthSuccess(userInfo: UserInfo) {
+    console.log("[SUCCESS] OAuth login successful:", userInfo);
+  }
+
+  function handleOAuthError(error: string) {
+    console.error("[ERROR] OAuth login failed:", error);
+  }
 
   async function loadUserInfo() {
     try {
       // First load from cache for instant display
       const cachedInfo = await getUserInfo();
       userInfo = cachedInfo;
-      
+
       // Then fetch fresh data in background to update cache
       refreshUserInfo();
     } catch (error) {
@@ -41,15 +76,23 @@
   }
 </script>
 
-<div class="text-zinc-400">
-  <div class="space-y-4">
-    {#if userInfo}
-    <div class="text-center mb-4 flex flex-col items-center gap-2">
-      <span class="font-bold text-lg">You're signed in as</span>
-      <img src={userInfo.picture} alt="User" class="w-16 h-16 rounded-full object-cover" />
-      <span class="text-sm">{userInfo.email}</span>
-      <Button class="mt-4 text-sm" onclick={() => openURL("https://hanassh.com/account")}>Manage Account</Button>
-    </div>
+<div class="text-muted-foreground h-[calc(100%-4rem)]">
+  <div class="space-y-4 h-full">
+    {#if userInfo && isLoggedIn}
+      <div class="text-center mb-4 flex flex-col items-center gap-2">
+        <span class="font-bold text-lg">You're signed in as</span>
+        <img
+          src={userInfo.picture}
+          alt="User"
+          class="w-16 h-16 rounded-full object-cover"
+        />
+        <span class="text-sm">{userInfo.email}</span>
+        <Button
+          class="mt-4 text-sm"
+          onclick={() => openURL("https://hanassh.com/account")}
+          >Manage Account</Button
+        >
+      </div>
       <!-- <div class="p-3 bg-zinc-800 rounded-lg">
         <div class="text-sm text-zinc-500 mb-1">E-mail</div>
         <div class="font-medium">{userInfo.email}</div>
@@ -58,8 +101,15 @@
         <div class="font-medium">Username: {userInfo.name}</div>
         <div class="text-sm text-zinc-500">Email: {userInfo.email}</div>
       </div> -->
-    {:else}
+    {:else if isLoggedIn}
       <div>Loading account information...</div>
+    {:else}
+      <div class="h-full flex items-center justify-center flex-col gap-4">
+        <p>You are not logged in to Hana Cloud</p>
+        <Button onclick={() => startOAuthLogin()}
+          >Authenticate in browser</Button
+        >
+      </div>
     {/if}
   </div>
 </div>

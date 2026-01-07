@@ -9,7 +9,7 @@
   } from "@lucide/svelte";
   import { getContext } from "svelte";
   import type { VaultMetadata } from "$lib/vaults";
-  import { activeVaultIdState, vaultsState } from "$lib/state.svelte";
+  import { activeVaultIdState, vaultsState } from "../states/vaults.svelte";
 
   const openCreateVaultDialog = getContext<() => void>("openCreateVaultDialog");
 

@@ -4,5 +4,7 @@
 <dict>
     <key>CFBundleIconName</key>
     <string>Icon</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2025–2026 Maciej Gomoła</string>
 </dict>
 </plist>

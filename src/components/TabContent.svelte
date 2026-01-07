@@ -22,6 +22,8 @@
   }: Props = $props();
 
   let containerElement: HTMLElement;
+  let viewportElement: HTMLElement;
+  let viewportWidth = $state(0);
 
   /**
    * Calculates the horizontal translation offset for the sliding animation
@@ -37,12 +39,11 @@
   /**
    * Calculate the translate value in pixels for GSAP
    * We need to get the actual container width and calculate pixel values
-   * Formula: -(index * containerWidth + index * gap)
+   * Formula: -(index * viewportWidth + index * gap)
    */
   const translateXPx = $derived.by(() => {
-    if (!containerElement) return 0;
-    const containerWidth = containerElement.offsetWidth; // Width of one tab
-    return -(activeTabIndex * (containerWidth + gapSize));
+    if (!viewportWidth) return 0;
+    return -(activeTabIndex * (viewportWidth + gapSize));
   });
   
   /**
@@ -56,6 +57,19 @@
    * Using GSAP for everything avoids CSS transition conflicts
    */
   onMount(() => {
+    // Create a ResizeObserver to update width on window resize
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        viewportWidth = entry.contentRect.width;
+      }
+    });
+
+    if (viewportElement) {
+      observer.observe(viewportElement);
+      // Initialize width immediately
+      viewportWidth = viewportElement.offsetWidth;
+    }
+
     if (containerElement) {
       // Watch for changes in animation.zoomOut and smoothly apply scale
       $effect(() => {
@@ -77,6 +91,8 @@
         const currentTranslateX = translateXPx;
 
         // Animate the horizontal slide between tabs
+        // Check if the change is due to resize or tab switch to determine duration?
+        // For simplicity, we use the same animation, GSAP handles partial updates well.
         gsap.to(containerElement, {
           x: currentTranslateX,
           duration: 0.3,
@@ -86,10 +102,14 @@
         });
       });
     }
+
+    return () => {
+      observer.disconnect();
+    };
   });
 </script>
 
-<div class="relative h-full overflow-hidden" style="">
+<div bind:this={viewportElement} class="relative h-full overflow-hidden" style="">
   <!-- Container that slides horizontally to show different tabs -->
   <!-- GSAP handles both scale AND translateX - no CSS transitions needed -->
   <div

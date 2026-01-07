@@ -1,7 +1,7 @@
 /*
     Hana is a modern, fast and beautiful desktop SSH client made
     in Tauri and Svelte.
-  
+
     Copyright (C) 2026  Maciej "mcjk" Gomoła
 
     This program is free software: you can redistribute it and/or modify
@@ -22,14 +22,18 @@
 */
 
 use std::sync::Arc;
-use tauri::{Emitter, Manager, TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    Emitter, Manager, TitleBarStyle, WebviewUrl, WebviewWindowBuilder,
+};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::Mutex;
 
-mod utils;
 mod commands;
 mod oauth;
 mod ssh;
+mod utils;
 mod vault;
 
 use commands::auth_commands::AuthState;
@@ -102,6 +106,53 @@ fn handle_runtime_deep_link(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
     }
 }
 
+fn open_default_window(app: &tauri::AppHandle) {
+    if app.webview_windows().len() > 0 {
+        app.webview_windows()
+            .values()
+            .next()
+            .unwrap()
+            .show()
+            .unwrap();
+        return
+    }
+
+    #[cfg(target_os = "macos")]
+    let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Hana")
+        .inner_size(1000.0, 600.0)
+        .min_inner_size(700.0, 445.0)
+        .resizable(true)
+        .decorations(true)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .accept_first_mouse(true)
+        .traffic_light_position(tauri::LogicalPosition::new(10.0, 26.0));
+
+    #[cfg(target_os = "windows")]
+    let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Hana")
+        .inner_size(1000.0, 600.0)
+        .min_inner_size(700.0, 445.0)
+        .resizable(true)
+        .decorations(false)
+        .accept_first_mouse(true);
+
+    #[cfg(any(windows, target_os = "linux"))]
+    let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Hana")
+        .inner_size(1000.0, 600.0)
+        .min_inner_size(700.0, 445.0)
+        .resizable(true)
+        .decorations(false)
+        .accept_first_mouse(true);
+
+    let _window = win_builder.build().map_err(|e| {
+        eprintln!("Failed to build the window: {}", e);
+        e
+    });
+}
+
 #[cfg(desktop)]
 pub fn run() {
     tauri::Builder::default()
@@ -117,10 +168,30 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .on_menu_event(|app, event| {
+            match event.id().as_ref() {
+                "quit" => {
+                    app.exit(0);
+                }
+                "open" => {
+                    open_default_window(app);
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             use tauri::Manager;
 
             use crate::commands::VaultManagerState;
+
+            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let open_i = MenuItem::with_id(app, "open", "Open Hana", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_i, &quit_i])?;
+
+            let tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .build(app)?;
 
             let start_urls = match app.deep_link().get_current() {
                 Ok(urls) => urls,
@@ -151,27 +222,6 @@ pub fn run() {
 
             app.manage(AuthState::new(OAuthConfig::load()));
 
-            #[cfg(target_os = "macos")]
-            let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Hana")
-                .inner_size(1000.0, 600.0)
-                .min_inner_size(700.0, 445.0)
-                .resizable(true)
-                .decorations(true)
-                .title_bar_style(TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .accept_first_mouse(true)
-                .traffic_light_position(tauri::LogicalPosition::new(10.0, 26.0));
-
-            #[cfg(target_os = "windows")]
-            let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Hana")
-                .inner_size(1000.0, 600.0)
-                .min_inner_size(700.0, 445.0)
-                .resizable(true)
-                .decorations(false)
-                .accept_first_mouse(true);
-
             #[cfg(any(windows, target_os = "linux"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -179,19 +229,8 @@ pub fn run() {
                     println!("Failed to register deep link: {}", e);
                 }
             }
-            #[cfg(any(windows, target_os = "linux"))]
-            let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                    .title("Hana")
-                    .inner_size(1000.0, 600.0)
-                    .min_inner_size(700.0, 445.0)
-                    .resizable(true)
-                    .decorations(false)
-                    .accept_first_mouse(true);
 
-            let _window = win_builder.build().map_err(|e| {
-                eprintln!("Failed to build the window: {}", e);
-                e
-            })?;
+            open_default_window(app.handle());
 
             Ok(())
         })
@@ -233,6 +272,26 @@ pub fn run() {
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app_handle, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if code.is_none() {
+                    api.prevent_exit();
+                } else {
+                    println!("exit code: {:?}", code);
+                }
+            }
+            tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } => {
+                if !has_visible_windows  {
+                    open_default_window(&_app_handle);
+                }
+            }
+            _ => {
+                println!("event: {:?}", event);
+            }
+        });
 }

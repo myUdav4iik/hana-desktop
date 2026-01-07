@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { vaultsState } from "$lib/state.svelte";
+  import { vaultsState } from "../../states/vaults.svelte";
   import { listVaults, type VaultMetadata } from "$lib/vaults";
 
   $effect(() => {

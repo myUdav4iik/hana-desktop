@@ -22,7 +22,7 @@
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
-  import { platformState } from "$lib/state.svelte";
+  import { platformState } from "../../states/misc.svelte";
 
   const isMac = platformState.value === "macos";
   const isLinux = platformState.value === "linux";
@@ -74,7 +74,7 @@
       type: "static",
       closable: false,
       condensed: true,
-    }
+    },
   ]);
 
   /**
@@ -86,12 +86,9 @@
 
     isTransitioning = true;
 
-    // Delay the actual tab switch to allow zoom-out animation to complete
+    activeTabId = tabId;
     setTimeout(() => {
-      activeTabId = tabId;
-      setTimeout(() => {
-        isTransitioning = false;
-      }, 50);
+      isTransitioning = false;
     }, 150);
   }
 
@@ -191,8 +188,12 @@
       internalState,
     };
 
-    tabs = [...tabs, newTab];
-    switchTab(newTabId);
+    setTimeout(() => {
+      tabs = [...tabs, newTab];
+      setTimeout(() => {
+        switchTab(newTabId);
+      }, 500);
+    }, 500);
   }
 
   // Provide the function to child components via context
@@ -228,7 +229,7 @@
   <div
     class="select-none min-h-10 box-border text-sm flex items-center gap-2 mt-1 titlebar"
   >
-    <!-- Traffic lights space (macOS) or minimal padding (Windows) -->
+    <!-- Traffic lights space (macOS) or minimal padding (Other platforms) -->
     <div class={isMac ? "w-[80px]" : "w-[2px]"} data-tauri-drag-region></div>
 
     <!-- Workspace Selector -->
@@ -243,9 +244,9 @@
       onAddTab={addNewTerminalTab}
     />
 
-    <!-- Window controls (Windows only) -->
+    <!-- Window controls (Not on Mac, as it uses traffic lights on the left-hand side) -->
     {#if !isMac}
-      <div class="ml-auto h-full mr-2 flex items-center ">
+      <div class="ml-auto h-full mr-2 flex items-center">
         <button
           onclick={() => appWindow.minimize()}
           class="h-8 w-8 rounded-lg hover:bg-zinc-600/60 transition-colors flex justify-center items-center"
@@ -281,7 +282,7 @@
       <!-- Main content with blur effect when panel is open -->
       <div
         class="main-content h-full {activePanel
-          ? (isLinux ? "opacity-20" : "blur-sm") + ' pointer-events-none'
+          ? (isLinux ? 'opacity-20' : 'blur-sm') + ' pointer-events-none'
           : ''} transition-all duration-300"
       >
         <!-- Tab content with modular TabContent component -->
@@ -301,7 +302,7 @@
 <!-- Global Dialogs -->
 <CreateVaultDialog
   isOpen={showCreateVaultDialog}
-  onClose={() => showCreateVaultDialog = false}
+  onClose={() => (showCreateVaultDialog = false)}
 />
 
 <style>

@@ -81,9 +81,18 @@
 
   {#if tab.closable}
     <button
-      onclick={(e) => {
+      onpointerdown={(e) => {
         e.stopPropagation();
         isClosing = true;
+      }}
+      onmousedown={(e) => {
+        e.stopPropagation();
+        isClosing = true;
+      }}
+      onmouseup={(e) => {
+        onClose();
+      }}
+      onpointerup={(e) => {
         onClose();
       }}
       class="opacity-0 group-hover:opacity-100 hover:bg-red-500/20 rounded p-0.5 transition-all duration-150 ml-1"

@@ -72,8 +72,14 @@ pub fn is_authenticated() -> Result<bool, String> {
 
 /// Get current user info from storage
 #[tauri::command]
-pub fn get_user_info() -> Result<UserInfo, String> {
-    TokenStorage::get_user_info()
+pub async fn get_user_info(state: State<'_, AuthState>) -> Result<UserInfo, String> {
+    match TokenStorage::get_user_info() {
+        Ok(info) => Ok(info),
+        Err(_) => {
+            // If missing from storage, try to fetch it from the server
+            state.oauth_client.fetch_user_info().await
+        }
+    }
 }
 
 /// Fetch fresh user info from the server and update storage

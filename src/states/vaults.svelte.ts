@@ -1,11 +1,4 @@
-import type { VaultMetadata } from "./vaults";
-
-export const platformState = $state({
-  value: "" as string,
-  set(platform: string) {
-    this.value = platform;
-  },
-});
+import type { VaultMetadata } from "$lib/vaults";
 
 export const vaultsState = $state({
   value: [] as VaultMetadata[],

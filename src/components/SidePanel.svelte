@@ -2,7 +2,7 @@
   import { X } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
   import Account from "./side-panels/Account.svelte";
-  import { platformState } from "$lib/state.svelte";
+  import { platformState } from "../states/misc.svelte";
   import { cn } from "$lib/utils";
 
   let {
@@ -60,7 +60,7 @@
         style="transform: translateY({getPanelTranslateY()}%);"
       >
         <!-- Hosts Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
+        <div class="p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
           <div class="text-zinc-400">
             <p class="mb-2">Manage your SSH hosts</p>
             <div class="space-y-2">
@@ -77,7 +77,7 @@
         </div>
 
         <!-- Credentials Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
+        <div class="p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
           <div class="text-zinc-400">
             <p class="mb-2">Saved SSH credentials</p>
             <div class="space-y-2">
@@ -94,7 +94,7 @@
         </div>
 
         <!-- Files Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
+        <div class="p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
           <div class="text-zinc-400">
             <p class="mb-2">File transfer and management</p>
             <div class="space-y-2">
@@ -111,12 +111,12 @@
         </div>
 
         <!-- Account Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
+        <div class="p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
           <Account />
         </div>
 
         <!-- Settings Panel -->
-        <div class="h-full p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
+        <div class="p-4 overflow-y-auto" style="height: calc(100vh - 4rem);">
           <div class="text-zinc-400">
             <p class="mb-2">Application settings</p>
             <div class="space-y-3">
