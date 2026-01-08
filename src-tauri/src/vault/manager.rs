@@ -20,7 +20,7 @@ pub struct VaultItem {
 
 pub struct VaultManager {
     vaults: Vec<VaultItem>,
-    selected_vault: usize,
+    selected_vault: Option<usize>,
     current_vault: Option<Vault>,
 }
 
@@ -28,7 +28,7 @@ impl VaultManager {
     pub fn new() -> Self {
         Self {
             vaults: Vec::new(),
-            selected_vault: 0,
+            selected_vault: None,
             current_vault: None,
         }
     }
@@ -38,7 +38,7 @@ impl VaultManager {
     }
 
     pub fn get_selected_vault(&self) -> Option<&VaultItem> {
-        self.vaults.get(self.selected_vault)
+        self.selected_vault.and_then(|index| self.vaults.get(index))
     }
 
     pub fn get_current_vault(&self) -> Option<&Vault> {
@@ -47,7 +47,7 @@ impl VaultManager {
 
     pub fn set_selected_vault(&mut self, index: usize) {
         if index < self.vaults.len() {
-            self.selected_vault = index;
+            self.selected_vault = Some(index);
         }
     }
 
@@ -60,7 +60,7 @@ impl VaultManager {
         let vault = item.storage.fetch(password).map_err(|e| e.to_string())?;
 
         self.current_vault = Some(vault);
-        self.selected_vault = index;
+        self.selected_vault = Some(index);
         Ok(())
     }
 
