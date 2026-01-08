@@ -40,6 +40,15 @@
     }
   }
 
+  let lastClose = $state<number>(0);
+  function handlePressClose (tabId: string) {
+    if (Date.now() - lastClose < 10) {
+      return;
+    }
+    onTabClose(tabId);
+    lastClose = Date.now();
+  }
+
   /**
    * Reactive effect that updates the blue bar position
    * whenever the active tab or tabs array changes
@@ -61,7 +70,7 @@
       {tab}
       isActive={activeTabId === tab.id}
       onSwitch={() => onTabSwitch(tab.id)}
-      onClose={() => onTabClose(tab.id)}
+      onClose={() => handlePressClose(tab.id)}
     />
   {/each}
 

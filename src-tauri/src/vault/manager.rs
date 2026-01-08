@@ -21,6 +21,7 @@ pub struct VaultItem {
 pub struct VaultManager {
     vaults: Vec<VaultItem>,
     selected_vault: usize,
+    current_vault: Option<Vault>,
 }
 
 impl VaultManager {
@@ -28,6 +29,7 @@ impl VaultManager {
         Self {
             vaults: Vec::new(),
             selected_vault: 0,
+            current_vault: None,
         }
     }
 
@@ -39,10 +41,27 @@ impl VaultManager {
         self.vaults.get(self.selected_vault)
     }
 
+    pub fn get_current_vault(&self) -> Option<&Vault> {
+        self.current_vault.as_ref()
+    }
+
     pub fn set_selected_vault(&mut self, index: usize) {
         if index < self.vaults.len() {
             self.selected_vault = index;
         }
+    }
+
+    pub fn unlock_vault(&mut self, index: usize, password: &str) -> std::result::Result<(), String> {
+        if index >= self.vaults.len() {
+            return Err("Invalid vault ID".to_string());
+        }
+
+        let item = &self.vaults[index];
+        let vault = item.storage.fetch(password).map_err(|e| e.to_string())?;
+
+        self.current_vault = Some(vault);
+        self.selected_vault = index;
+        Ok(())
     }
 
     async fn cache_vaults(&mut self, app_handle: tauri::AppHandle) {
@@ -85,12 +104,12 @@ impl VaultManager {
                 let path = std::path::PathBuf::from(path_str);
 
                 Box::new(
-                    super::storage::local::create_vault(&app_handle, name, password, path)
+                    super::storage::local::create_vault(&app_handle, name, password.clone(), path)
                         .map_err(|e| e.to_string())?,
                 )
             }
             VaultType::Cloud => Box::new(
-                super::storage::cloud::create_vault(&app_handle, name, password)
+                super::storage::cloud::create_vault(&app_handle, name, password.clone())
                     .await
                     .map_err(|e| e.to_string())?,
             ),
@@ -101,7 +120,8 @@ impl VaultManager {
             vault_type,
         });
 
-        self.selected_vault = self.vaults.len() - 1;
+        let new_index = self.vaults.len() - 1;
+        self.unlock_vault(new_index, &password)?;
 
         Ok(())
     }

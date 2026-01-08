@@ -291,7 +291,7 @@ pub fn run() {
                 }
             }
             _ => {
-                println!("event: {:?}", event);
+                // println!("event: {:?}", event);
             }
         });
 }

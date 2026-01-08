@@ -118,7 +118,7 @@
     style="transform-origin: {transformOrigin} center;"
   >
     {#each tabs as tab}
-      <div class="w-full h-full flex-shrink-0 relative rounded-xl overflow-hidden bg-background">
+      <div class="w-full h-full flex-shrink-0 relative rounded-xl overflow-hidden bg-background" inert={tab.id !== activeTabId}>
         {#if tab.id === "home"}
           <!-- Welcome tab content (from +page.svelte) -->
           {@render children()}

@@ -100,6 +100,8 @@
     const tabIndex = tabs.findIndex((tab) => tab.id === tabId);
     if (tabIndex === -1) return;
 
+    console.log("close tab", tabId);
+
     const tab = tabs[tabIndex];
 
     // Disconnect SSH connection if exists
@@ -188,12 +190,10 @@
       internalState,
     };
 
+    tabs = [...tabs, newTab];
     setTimeout(() => {
-      tabs = [...tabs, newTab];
-      setTimeout(() => {
-        switchTab(newTabId);
-      }, 500);
-    }, 500);
+      switchTab(newTabId);
+    }, 1);
   }
 
   // Provide the function to child components via context
