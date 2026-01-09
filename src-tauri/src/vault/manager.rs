@@ -1,4 +1,5 @@
-use hana_vault::{Result, Vault, VaultStorage};
+use hana_vault::{Result, Vault};
+use crate::vault::storage::VaultStorage;
 use tauri_plugin_store::StoreExt;
 use serde_json::Value;
 

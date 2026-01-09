@@ -165,6 +165,8 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
                 let _ = window.unminimize();
+            } else {
+                open_default_window(app);
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
@@ -282,6 +284,7 @@ pub fn run() {
                     println!("exit code: {:?}", code);
                 }
             }
+            #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {
                 has_visible_windows,
                 ..

@@ -88,6 +88,26 @@ impl TokenStorage {
             .map_err(|e| format!("Failed to deserialize user info: {}", e))
     }
 
+    /// Store a Vault's password (by Vault UID)
+    pub fn store_vault_password(vault_uid: &str, password: &str) -> Result<(), String> {
+        let entry = Entry::new(SERVICE_NAME, &format!("vault_password_{}", vault_uid))
+            .map_err(|e| format!("Failed to create keyring entry: {}", e))?;
+
+        entry
+            .set_password(password)
+            .map_err(|e| format!("Failed to store vault password: {}", e))
+    }
+
+    /// Retrieve a Vault's password (by Vault UID)
+    pub fn get_vault_password(vault_uid: &str) -> Result<String, String> {
+        let entry = Entry::new(SERVICE_NAME, &format!("vault_password_{}", vault_uid))
+            .map_err(|e| format!("Failed to create keyring entry: {}", e))?;
+
+        entry
+            .get_password()
+            .map_err(|e| format!("Failed to retrieve vault password: {}", e))
+    }
+
     /// Clear all stored tokens and user data
     pub fn clear_all() -> Result<(), String> {
         // Clear access token

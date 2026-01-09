@@ -64,8 +64,6 @@ impl OAuthClient {
             redirect_uri: self.config.redirect_uri.clone(),
         };
 
-        dbg!("{}", &request);
-
         let response = self
             .http_client
             .post(&self.config.token_endpoint())
@@ -83,8 +81,6 @@ impl OAuthClient {
         }
 
         let body_text = response.text().await.unwrap_or_default();
-
-        dbg!("{}", &body_text);
 
         let tokens: OAuthTokens = serde_json::from_str(&body_text)
             .map_err(|e| format!("Failed to parse token response: {}", e))?;
@@ -158,8 +154,6 @@ impl OAuthClient {
             .map_err(|e| format!("Failed to read response: {}", e))?;
         let user_info: UserInfo =
             serde_json::from_str(&body).map_err(|e| format!("Failed to parse JSON: {}", e))?;
-
-        dbg!("{}", &body);
 
         // Store user info
         TokenStorage::store_user_info(&user_info)?;

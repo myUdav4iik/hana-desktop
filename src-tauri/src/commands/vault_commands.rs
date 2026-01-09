@@ -1,5 +1,6 @@
-use crate::vault::{VaultManager, VaultType};
+use crate::{oauth::TokenStorage, vault::{VaultManager, VaultType}};
 use std::{collections::HashMap, sync::Arc};
+use hana_vault::Vault;
 use serde_json::{json, Value};
 use tauri::State;
 use keyring::Entry;
@@ -38,20 +39,13 @@ pub async fn select_vault(
         return Err("Invalid vault ID".to_string());
     }
 
-    let vault_name = manager.get_cached_vaults()[vault_id].storage.get_name();
-    let entry_key = format!("vault_{}", vault_name);
-    let entry = Entry::new("com.hanassh.desktop", &entry_key).map_err(|e| e.to_string())?;
-
-    let pass_to_use = if let Some(pass) = password.clone() {
-        pass
-    } else {
-        entry.get_password().map_err(|_| "Password not found and not provided".to_string())?
-    };
+    let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
+    let pass_to_use = TokenStorage::get_vault_password(&uid)?;
 
     match manager.unlock_vault(vault_id, &pass_to_use) {
         Ok(_) => {
              if password.is_some() {
-                 let _ = entry.set_password(&pass_to_use);
+                 let _ = TokenStorage::store_vault_password(&uid, &pass_to_use);
              }
              Ok(())
         },

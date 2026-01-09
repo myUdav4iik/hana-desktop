@@ -1,4 +1,5 @@
-use hana_vault::{Result, Vault, VaultError, VaultStorage};
+use hana_vault::{Result, Vault, VaultError};
+use super::VaultStorage;
 use serde::Deserialize;
 use serde_json::json;
 use std::fs;
@@ -46,6 +47,11 @@ impl VaultStorage for FileStorage {
         let mut new_path = self.path.clone();
         new_path.set_file_name(format!("{}.hev", name));
         fs::rename(&self.path, &new_path).map_err(|e| hana_vault::VaultError::IoError(e)).ok();
+    }
+
+    fn get_uid(&self) -> Result<String> {
+        let bytes = fs::read(&self.path).map_err(|e| hana_vault::VaultError::IoError(e))?;
+        Vault::get_id_from_bytes(&bytes).map(|uid| uid.to_string())
     }
 }
 

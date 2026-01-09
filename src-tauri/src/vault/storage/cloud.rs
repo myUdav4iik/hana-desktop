@@ -1,4 +1,5 @@
-use hana_vault::{Result, Vault, VaultError, VaultStorage};
+use hana_vault::{Result, Vault, VaultError};
+use super::VaultStorage; // relative import since we are in storage module
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use sha2::{Digest, Sha256};
 use tauri::async_runtime::block_on;
@@ -107,6 +108,33 @@ impl VaultStorage for CloudStorage {
 
     fn set_name(&self, _name: &str) -> () {
         // Placeholder implementation
+    }
+
+    fn get_uid(&self) -> Result<String> {
+        let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
+        let client = reqwest::Client::new();
+
+        let response = block_on(async {
+            client
+                .get(&url)
+                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
+                .header(ACCEPT, "application/octet-stream")
+                .send()
+                .await
+        })
+        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+
+        if !response.status().is_success() {
+            return Err(VaultError::NotFound(format!(
+                "Failed to fetch vault: {}",
+                response.status()
+            )));
+        }
+
+        let bytes = block_on(response.bytes())
+            .map_err(|e| VaultError::NotFound(format!("Failed to read bytes: {}", e)))?;
+        
+        Vault::get_id_from_bytes(&bytes).map(|uid| uid.to_string())
     }
 }
 
