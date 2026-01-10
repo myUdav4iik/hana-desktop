@@ -9,3 +9,6 @@ pub use vault_commands::*;
 
 pub mod misc_commands;
 pub use misc_commands::*;
+
+pub mod agent_commands;
+pub use agent_commands::*;

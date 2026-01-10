@@ -13,6 +13,7 @@
     quickConnectSSH,
     type SSHEvent,
   } from "../lib/ssh-service";
+  import { invoke } from "@tauri-apps/api/core";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import Input from "./ui/Input.svelte";
   import Button from "./ui/Button.svelte";
@@ -167,6 +168,16 @@
         // Write data to terminal
         if (terminal && event.data) {
           terminal.write(event.data);
+          
+          // Feed output to AI agent for tool use
+          if (tab.internalState?.terminalId) {
+            invoke("feed_agent_terminal_output", {
+              terminalId: tab.internalState.terminalId,
+              output: event.data,
+            }).catch(() => {
+              // Silently ignore errors - agent might not be active
+            });
+          }
         }
         break;
 

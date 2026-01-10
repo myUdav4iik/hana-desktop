@@ -25,6 +25,7 @@
     "bits-ui": "^2.15.4",
     "clsx": "^2.1.1",
     "gsap": "^3.14.2",
+    "marked": "^17.0.1",
     "pressure": "^2.2.0",
     "tailwind-merge": "^3.4.0",
     "tailwindcss": "^4.1.18",

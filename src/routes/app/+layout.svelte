@@ -23,6 +23,7 @@
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
   import { platformState, createVaultDialogState, sideMenuPinnedState } from "../../states/misc.svelte";
+  import { tabsState } from "../../states/tabs.svelte";
 
   const isMac = platformState.value === "macos";
   const isLinux = platformState.value === "linux";
@@ -72,6 +73,12 @@
       condensed: true,
     },
   ]);
+
+  // Sync local tabs state with global state for AI panel access
+  $effect(() => {
+    tabsState.tabs = tabs;
+    tabsState.activeTabId = activeTabId;
+  });
 
   /**
    * Switches to a different tab with smooth transition animation

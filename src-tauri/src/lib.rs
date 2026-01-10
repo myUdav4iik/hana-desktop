@@ -35,9 +35,11 @@ mod oauth;
 mod ssh;
 mod utils;
 mod vault;
+mod agent;
 
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
+use commands::agent_commands::AgentManagerState;
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -216,11 +218,16 @@ pub fn run() {
             // Create SSH manager and start event bridge
             let ssh_manager = SSHManager::new();
             ssh_manager.start_event_bridge(app.handle().clone());
-            app.manage(Arc::new(Mutex::new(ssh_manager)) as SSHManagerState);
+            let ssh_manager_state = Arc::new(Mutex::new(ssh_manager)) as SSHManagerState;
+            app.manage(ssh_manager_state.clone());
 
             // Create a Vault manager and manage its state
             let vault_manager = vault::manager::VaultManager::new();
             app.manage(Arc::new(Mutex::new(vault_manager)) as VaultManagerState);
+
+            // Create Agent manager with SSH manager reference
+            let agent_manager = AgentManagerState::new(ssh_manager_state);
+            app.manage(agent_manager);
 
             app.manage(AuthState::new(OAuthConfig::load()));
 
@@ -271,6 +278,14 @@ pub fn run() {
             commands::vault_commands::list_vaults,
             commands::vault_commands::create_vault,
             commands::vault_commands::select_vault,
+            commands::agent_commands::get_ai_config,
+            commands::agent_commands::set_ai_config,
+            commands::agent_commands::start_agent_session,
+            commands::agent_commands::send_agent_message,
+            commands::agent_commands::clear_agent_history,
+            commands::agent_commands::stop_agent_session,
+            commands::agent_commands::feed_agent_terminal_output,
+            commands::agent_commands::submit_agent_user_input,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

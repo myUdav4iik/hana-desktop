@@ -21,7 +21,7 @@
   }
   
   let hosts = $state<Host[]>([
-    { id: "1", name: "Production Server", username: "admin", hostname: "prod.example.com", port: 22 },
+    { id: "1", name: "Production Server", username: "ubuntu", hostname: "158.180.29.166", port: 22 },
     { id: "2", name: "Staging Server", username: "dev", hostname: "staging.example.com", port: 2222 }
   ]);
   let isLoadingHosts = $state(false);

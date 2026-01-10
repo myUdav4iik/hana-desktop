@@ -1,0 +1,322 @@
+//! OpenAI-compatible API client for the agent
+//! 
+//! Supports both the Hana proxy and custom endpoints
+
+use super::types::*;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+/// Configuration for the OpenAI client
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClientConfig {
+    /// API base URL (e.g., "http://localhost:3100" for Hana proxy or "https://api.openai.com")
+    pub api_base_url: String,
+    /// API key (optional if using Hana proxy with built-in key)
+    pub api_key: Option<String>,
+    /// Model to use
+    pub model: String,
+    /// Request timeout in seconds
+    pub timeout_secs: u64,
+}
+
+impl Default for ClientConfig {
+    fn default() -> Self {
+        Self {
+            api_base_url: "http://localhost:3100".to_string(),
+            api_key: None,
+            model: "gpt-4.1".to_string(),
+            timeout_secs: 120,
+        }
+    }
+}
+
+impl ClientConfig {
+    pub fn with_hana_proxy() -> Self {
+        Self::default()
+    }
+
+    pub fn with_openai(api_key: impl Into<String>) -> Self {
+        Self {
+            api_base_url: "https://api.openai.com".to_string(),
+            api_key: Some(api_key.into()),
+            model: "gpt-4.1".to_string(),
+            timeout_secs: 120,
+        }
+    }
+
+    pub fn with_custom(api_base_url: impl Into<String>, api_key: Option<String>, model: impl Into<String>) -> Self {
+        Self {
+            api_base_url: api_base_url.into(),
+            api_key,
+            model: model.into(),
+            timeout_secs: 120,
+        }
+    }
+}
+
+// ============================================================================
+// OpenAI API Types
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatCompletionRequest {
+    pub model: String,
+    pub messages: Vec<ApiMessage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<ApiToolDefinition>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "role", rename_all = "lowercase")]
+pub enum ApiMessage {
+    System { content: String },
+    User { content: String },
+    Assistant {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tool_calls: Option<Vec<ApiToolCall>>,
+    },
+    Tool { content: String, tool_call_id: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiToolDefinition {
+    #[serde(rename = "type")]
+    pub tool_type: String,
+    pub function: ApiFunctionDef,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiFunctionDef {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiToolCall {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub call_type: String,
+    pub function: ApiFunctionCall,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiFunctionCall {
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatCompletionResponse {
+    pub id: String,
+    pub choices: Vec<ChatChoice>,
+    pub usage: Option<ApiUsage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatChoice {
+    pub index: u32,
+    pub message: ApiAssistantMessage,
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiAssistantMessage {
+    pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ApiToolCall>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiUsage {
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub total_tokens: u32,
+}
+
+// ============================================================================
+// Client Implementation
+// ============================================================================
+
+pub struct OpenAIClient {
+    client: Client,
+    config: ClientConfig,
+}
+
+impl OpenAIClient {
+    pub fn new(config: ClientConfig) -> Self {
+        let client = Client::builder()
+            .timeout(Duration::from_secs(config.timeout_secs))
+            .build()
+            .expect("Failed to create HTTP client");
+
+        Self { client, config }
+    }
+
+    /// Convert internal messages to API format
+    fn messages_to_api(&self, messages: &[Message]) -> Vec<ApiMessage> {
+        messages.iter().map(|m| match m {
+            Message::System(s) => ApiMessage::System { content: s.content.clone() },
+            Message::User(u) => ApiMessage::User { content: u.content.clone() },
+            Message::Assistant(a) => {
+                let tool_calls = if a.tool_calls.is_empty() {
+                    None
+                } else {
+                    Some(a.tool_calls.iter().map(|tc| ApiToolCall {
+                        id: tc.id.clone(),
+                        call_type: "function".to_string(),
+                        function: ApiFunctionCall {
+                            name: tc.name.clone(),
+                            arguments: tc.arguments.to_string(),
+                        },
+                    }).collect())
+                };
+                ApiMessage::Assistant {
+                    content: a.content.clone(),
+                    tool_calls,
+                }
+            }
+            Message::ToolResult(t) => ApiMessage::Tool {
+                content: t.content.clone(),
+                tool_call_id: t.tool_call_id.clone(),
+            },
+        }).collect()
+    }
+
+    /// Convert tool definitions to API format
+    fn tools_to_api(&self, tools: &[ToolDefinition]) -> Vec<ApiToolDefinition> {
+        tools.iter().map(|t| ApiToolDefinition {
+            tool_type: "function".to_string(),
+            function: ApiFunctionDef {
+                name: t.name.clone(),
+                description: t.description.clone(),
+                parameters: serde_json::to_value(&t.parameters).unwrap_or_default(),
+            },
+        }).collect()
+    }
+
+    /// Make a chat completion request
+    pub async fn chat_completion(
+        &self,
+        messages: &[Message],
+        tools: Option<&[ToolDefinition]>,
+        settings: &ModelSettings,
+    ) -> Result<(AssistantMessage, RequestUsage), ClientError> {
+        let url = format!("{}/v1/chat/completions", self.config.api_base_url);
+
+        println!("[Client] Making API request to: {}", url);
+        println!("[Client] Model: {}, Messages count: {}", self.config.model, messages.len());
+
+        let request = ChatCompletionRequest {
+            model: self.config.model.clone(),
+            messages: self.messages_to_api(messages),
+            temperature: settings.temperature,
+            max_tokens: settings.max_tokens,
+            stream: Some(false),
+            tools: tools.map(|t| self.tools_to_api(t)),
+        };
+
+        let mut req_builder = self.client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .json(&request);
+
+        if let Some(key) = &self.config.api_key {
+            req_builder = req_builder.header("Authorization", format!("Bearer {}", key));
+        }
+
+        println!("[Client] Sending request...");
+        
+        let response = req_builder
+            .send()
+            .await
+            .map_err(|e| {
+                eprintln!("[Client] Request failed: {}", e);
+                ClientError::RequestFailed(e.to_string())
+            })?;
+
+        println!("[Client] Response status: {}", response.status());
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let error_text = response.text().await.unwrap_or_default();
+            eprintln!("[Client] API error {}: {}", status, error_text);
+            return Err(ClientError::ApiError(format!("{}: {}", status, error_text)));
+        }
+
+        let response: ChatCompletionResponse = response
+            .json()
+            .await
+            .map_err(|e| {
+                eprintln!("[Client] Parse error: {}", e);
+                ClientError::ParseError(e.to_string())
+            })?;
+
+        println!("[Client] Received response with {} choices", response.choices.len());
+
+        let choice = response.choices.into_iter().next()
+            .ok_or_else(|| ClientError::ParseError("No choices in response".to_string()))?;
+
+        let tool_calls: Vec<ToolCall> = choice.message.tool_calls
+            .unwrap_or_default()
+            .into_iter()
+            .map(|tc| {
+                let args: serde_json::Value = serde_json::from_str(&tc.function.arguments)
+                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+                ToolCall {
+                    id: tc.id,
+                    name: tc.function.name,
+                    arguments: args,
+                }
+            })
+            .collect();
+
+        let assistant_message = AssistantMessage {
+            content: choice.message.content,
+            tool_calls,
+            timestamp: chrono::Utc::now(),
+        };
+
+        let usage = response.usage.map(|u| RequestUsage {
+            input_tokens: u.prompt_tokens,
+            output_tokens: u.completion_tokens,
+        }).unwrap_or_default();
+
+        Ok((assistant_message, usage))
+    }
+
+    pub fn config(&self) -> &ClientConfig {
+        &self.config
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ClientError {
+    RequestFailed(String),
+    ApiError(String),
+    ParseError(String),
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClientError::RequestFailed(s) => write!(f, "Request failed: {}", s),
+            ClientError::ApiError(s) => write!(f, "API error: {}", s),
+            ClientError::ParseError(s) => write!(f, "Parse error: {}", s),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
