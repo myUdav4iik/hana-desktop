@@ -6,19 +6,22 @@
     Server,
     Plus,
     Check,
+    Lock,
+    Unlock,
   } from "@lucide/svelte";
-  import { getContext } from "svelte";
   import type { VaultMetadata } from "$lib/vaults";
-  import { activeVaultIdState, vaultsState } from "../states/vaults.svelte";
+  import { listVaults, selectVault, checkVaultPasswordExists, getHosts, getCredentials } from "$lib/vaults";
+  import { activeVaultIdState, vaultsState, vaultUnlockDialogState, hostsState, credentialsState } from "../states/vaults.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
+  import { onMount } from "svelte";
 
   let isOpen = $state(false);
   let dropdownRef: HTMLDivElement;
+  let isLoading = $state(false);
 
-  let vaults = $state<VaultMetadata[]>([]);
-
-  function getActiveVault() {
-    return vaults[activeVaultIdState.value];
+  function getActiveVault(): VaultMetadata | undefined {
+    if (activeVaultIdState.value === null) return undefined;
+    return vaultsState.value.find(v => v.id === activeVaultIdState.value);
   }
 
   // Close dropdown when clicking outside
@@ -33,10 +36,56 @@
     return () => document.removeEventListener("click", handleClickOutside);
   });
 
-  // Fetch vaults on mount
-  $effect(() => {
-    vaults = vaultsState.value || [];
+  // Load vaults on mount
+  onMount(async () => {
+    await loadVaults();
   });
+
+  async function loadVaults() {
+    try {
+      isLoading = true;
+      const vaults = await listVaults();
+      vaultsState.set(vaults);
+      
+      // If there's an unlocked vault, set it as active
+      const unlockedVault = vaults.find(v => v.isUnlocked);
+      if (unlockedVault) {
+        activeVaultIdState.set(unlockedVault.id);
+        await loadVaultData();
+      }
+    } catch (err) {
+      console.error("Failed to load vaults:", err);
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function loadVaultData() {
+    if (activeVaultIdState.value === null) return;
+    
+    const vault = getActiveVault();
+    if (!vault?.isUnlocked) return;
+
+    try {
+      hostsState.setLoading(true);
+      credentialsState.setLoading(true);
+      
+      const [hosts, credentials] = await Promise.all([
+        getHosts(),
+        getCredentials(),
+      ]);
+      
+      hostsState.set(hosts);
+      credentialsState.set(credentials);
+    } catch (err) {
+      console.error("Failed to load vault data:", err);
+      hostsState.setError(String(err));
+      credentialsState.setError(String(err));
+    } finally {
+      hostsState.setLoading(false);
+      credentialsState.setLoading(false);
+    }
+  }
 
   // Close dropdown on escape key
   function handleKeydown(event: KeyboardEvent) {
@@ -49,9 +98,37 @@
     isOpen = !isOpen;
   }
 
-  function handleVaultClick(vaultId: number) {
-    activeVaultIdState.set(vaultId);
+  async function handleVaultClick(vault: VaultMetadata) {
     isOpen = false;
+    
+    if (vault.id === activeVaultIdState.value && vault.isUnlocked) {
+      // Already selected and unlocked
+      return;
+    }
+
+    // Try to unlock with keyring password first
+    try {
+      const hasPassword = await checkVaultPasswordExists(vault.id);
+      
+      if (hasPassword) {
+        // Try automatic unlock with stored password
+        await selectVault(vault.id);
+        activeVaultIdState.set(vault.id);
+        
+        // Refresh vault list to update unlock status
+        const vaults = await listVaults();
+        vaultsState.set(vaults);
+        
+        await loadVaultData();
+      } else {
+        // Need to prompt for password
+        vaultUnlockDialogState.open(vault);
+      }
+    } catch (err) {
+      // Password from keyring didn't work, ask user
+      console.error("Auto-unlock failed:", err);
+      vaultUnlockDialogState.open(vault);
+    }
   }
 
   function handleAddVault() {
@@ -72,6 +149,9 @@
         return FolderOpen;
     }
   }
+
+  // Expose loadVaults for external refresh
+  export { loadVaults, loadVaultData };
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -82,11 +162,17 @@
     onclick={toggleDropdown}
     aria-label="Select workspace"
     aria-expanded={isOpen}
+    disabled={isLoading}
   >
-    <div
-      class="w-1.5 h-1.5 rounded-full shrink-0"
-      style="background-color: {'#666'}"
-    ></div>
+    {#if getActiveVault()?.isUnlocked}
+      <Unlock size={10} class="shrink-0 text-green-400" />
+    {:else if getActiveVault()}
+      <Lock size={10} class="shrink-0 text-yellow-400" />
+    {:else}
+      <div
+        class="w-1.5 h-1.5 rounded-full shrink-0 bg-muted-foreground"
+      ></div>
+    {/if}
     <span
       class="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap leading-none"
     >
@@ -112,10 +198,10 @@
       </div>
 
       <div class="p-2 space-y-1">
-        {#each vaults as vault}
+        {#each vaultsState.value as vault}
           <button
             class="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-white/5 transition-colors text-left group"
-            onclick={() => handleVaultClick(vault.id)}
+            onclick={() => handleVaultClick(vault)}
           >
             <div
               class="p-1.5 rounded-md bg-white/5 text-white/80 group-hover:text-white transition-colors"
@@ -126,8 +212,13 @@
               {/key}
             </div>
             <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium text-white truncate">
+              <div class="text-sm font-medium text-white truncate flex items-center gap-2">
                 {vault.name}
+                {#if vault.isUnlocked}
+                  <Unlock size={12} class="text-green-400" />
+                {:else}
+                  <Lock size={12} class="text-muted-foreground" />
+                {/if}
               </div>
               <div class="text-[10px] text-white/40 truncate capitalize">
                 {#if vault.sourceType === 'local'}
@@ -146,6 +237,12 @@
             {/if}
           </button>
         {/each}
+
+        {#if vaultsState.value.length === 0}
+          <div class="px-3 py-4 text-center text-sm text-muted-foreground">
+            No vaults yet. Create one to get started.
+          </div>
+        {/if}
       </div>
 
       <div class="p-2 border-t border-border">

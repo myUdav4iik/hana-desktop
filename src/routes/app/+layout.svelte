@@ -2,7 +2,7 @@
   let { children } = $props();
 
   import { invoke } from "@tauri-apps/api/core";
-  import { onMount, setContext } from "svelte";
+  import { onDestroy, onMount, setContext } from "svelte";
   import {
     Maximize,
     Minus,
@@ -19,10 +19,20 @@
   import SideMenu from "../../components/SideMenu.svelte";
   import WorkspaceSelector from "../../components/VaultSelector.svelte";
   import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
+  import VaultUnlockDialog from "../../components/VaultUnlockDialog.svelte";
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
+  import { getPreference, setPreference } from "../../lib/misc";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
-  import { platformState, createVaultDialogState, sideMenuPinnedState } from "../../states/misc.svelte";
+  import {
+    platformState,
+    createVaultDialogState,
+    sideMenuPinnedState,
+    isResizingState,
+  } from "../../states/misc.svelte";
+  import { vaultUnlockDialogState, vaultsState, activeVaultIdState } from "../../states/vaults.svelte";
+  import { listVaults, getHosts, getCredentials } from "$lib/vaults";
+  import { hostsState, credentialsState } from "../../states/vaults.svelte";
   import { tabsState } from "../../states/tabs.svelte";
 
   const isMac = platformState.value === "macos";
@@ -36,6 +46,53 @@
   let activePanel = $state<string | null>(null);
   let sideMenuWidth = $state(320);
 
+  onMount(async () => {
+    const savedActivePanel = await getPreference("activePanel");
+    if (typeof savedActivePanel === "string" && savedActivePanel !== "") {
+      activePanel = savedActivePanel;
+    }
+
+    const savedPinned = await getPreference("sideMenuPinned");
+    if (typeof savedPinned === "boolean") {
+      sideMenuPinnedState.value = savedPinned;
+    }
+  });
+
+  let resizing = false;
+	let resizeEndTimer: number | undefined;
+
+	function onResizeStart() {
+		isResizingState.set(true);
+	}
+
+	function onResizeEnd() {
+		isResizingState.set(false);
+	}
+
+	function handleResize() {
+		// first resize event = start
+		if (!resizing) {
+			resizing = true;
+			onResizeStart();
+		}
+
+		// reset end timer
+		clearTimeout(resizeEndTimer);
+		resizeEndTimer = window.setTimeout(() => {
+			resizing = false;
+			onResizeEnd();
+		}, 150); // tweak this
+	}
+
+	onMount(() => {
+		window.addEventListener('resize', handleResize);
+	});
+
+	onDestroy(() => {
+		window.removeEventListener('resize', handleResize);
+		clearTimeout(resizeEndTimer);
+	});
+
   /**
    * Toggles the sidebar panel on/off
    * Clicking the same icon closes the panel
@@ -46,10 +103,12 @@
     } else {
       activePanel = panelId;
     }
+    setPreference("activePanel", activePanel ?? "");
   }
 
   function closePanel() {
     activePanel = null;
+    setPreference("activePanel", "");
   }
 
   // ============================================
@@ -219,6 +278,50 @@
       }
     }
   }
+
+  /**
+   * Refreshes vault data (hosts, credentials) after unlock
+   */
+  async function refreshVaultData() {
+    try {
+      // Refresh vault list to get updated unlock status
+      const vaults = await listVaults();
+      vaultsState.set(vaults);
+      
+      // Find and set the unlocked vault as active
+      const unlockedVault = vaults.find(v => v.isUnlocked);
+      if (unlockedVault) {
+        activeVaultIdState.set(unlockedVault.id);
+        
+        // Load hosts and credentials
+        hostsState.setLoading(true);
+        credentialsState.setLoading(true);
+        
+        const [hosts, credentials] = await Promise.all([
+          getHosts(),
+          getCredentials(),
+        ]);
+        
+        hostsState.set(hosts);
+        credentialsState.set(credentials);
+      }
+    } catch (err) {
+      console.error("Failed to refresh vault data:", err);
+      hostsState.setError(String(err));
+    } finally {
+      hostsState.setLoading(false);
+      credentialsState.setLoading(false);
+    }
+  }
+
+  function handleVaultUnlockSuccess() {
+    vaultUnlockDialogState.close();
+    refreshVaultData();
+  }
+
+  function handleVaultUnlockCancel() {
+    vaultUnlockDialogState.close();
+  }
 </script>
 
 <VaultWatcher />
@@ -283,15 +386,20 @@
 
       <!-- Main content with blur effect when panel is open -->
       <div
-        class="main-content h-full ml-auto {activePanel && !sideMenuPinnedState.value
-          ? (isLinux ? 'opacity-20' : 'blur-sm')
-          : ''} transition-all duration-300"
-          onclick={() => {
-            if (activePanel && !sideMenuPinnedState.value) {
-              closePanel();
-            }
-          }}
-        style="width: calc(100% - ({activePanel && sideMenuPinnedState.value ? sideMenuWidth : 0}px));"
+        class="main-content h-full ml-auto {activePanel &&
+        !sideMenuPinnedState.value
+          ? isLinux
+            ? 'opacity-20'
+            : 'blur-sm'
+          : ''} {isResizingState.value ? '' : 'transition-all duration-300'}"
+        onclick={() => {
+          if (activePanel && !sideMenuPinnedState.value) {
+            closePanel();
+          }
+        }}
+        style="width: calc(100% - ({activePanel && sideMenuPinnedState.value
+          ? sideMenuWidth
+          : 0}px + {activePanel ? 0.5 : 0}rem));"
       >
         <!-- Tab content with modular TabContent component -->
         <TabContent
@@ -309,6 +417,11 @@
 
 <!-- Global Dialogs -->
 <CreateVaultDialog />
+<VaultUnlockDialog 
+  vault={vaultUnlockDialogState.vault}
+  onSuccess={handleVaultUnlockSuccess}
+  onCancel={handleVaultUnlockCancel}
+/>
 
 <style>
   @keyframes contentIn {

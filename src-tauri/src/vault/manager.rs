@@ -42,6 +42,10 @@ impl VaultManager {
         self.selected_vault.and_then(|index| self.vaults.get(index))
     }
 
+    pub fn get_selected_vault_index(&self) -> Option<usize> {
+        self.selected_vault
+    }
+
     pub fn get_current_vault(&self) -> Option<&Vault> {
         self.current_vault.as_ref()
     }
@@ -50,6 +54,11 @@ impl VaultManager {
         if index < self.vaults.len() {
             self.selected_vault = Some(index);
         }
+    }
+
+    pub fn lock_vault(&mut self) {
+        self.current_vault = None;
+        self.selected_vault = None;
     }
 
     pub fn unlock_vault(&mut self, index: usize, password: &str) -> std::result::Result<(), String> {

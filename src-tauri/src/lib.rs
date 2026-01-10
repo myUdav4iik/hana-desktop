@@ -286,6 +286,20 @@ pub fn run() {
             commands::agent_commands::stop_agent_session,
             commands::agent_commands::feed_agent_terminal_output,
             commands::agent_commands::submit_agent_user_input,
+            commands::vault_commands::check_vault_password_exists,
+            commands::vault_commands::get_selected_vault_id,
+            commands::vault_commands::lock_vault,
+            commands::vault_commands::get_hosts,
+            commands::vault_commands::get_host,
+            commands::vault_commands::add_host,
+            commands::vault_commands::update_host,
+            commands::vault_commands::delete_host,
+            commands::vault_commands::get_credentials,
+            commands::vault_commands::add_credential,
+            commands::vault_commands::delete_credential,
+            commands::vault_commands::get_host_credentials,
+            commands::vault_commands::link_credential_to_host,
+            commands::vault_commands::unlink_credential_from_host,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

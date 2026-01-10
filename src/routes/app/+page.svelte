@@ -1,30 +1,38 @@
 <script lang="ts">
   import Input from "../../components/ui/Input.svelte";
   import { parseSSHConnectionString } from "../../lib/ssh-service";
-  import { getContext, onMount } from "svelte";
-  import { Server, Plus } from "@lucide/svelte";
+  import { getContext } from "svelte";
+  import { Server, Plus, Lock, RefreshCw } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import { createVaultDialogState } from "../../states/misc.svelte";
+  import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState } from "../../states/vaults.svelte";
+  import type { Host } from "$lib/vaults";
 
   // Get the parent layout context for creating new tabs
   const createNewTerminalTab = getContext<(connectionInfo?: any) => void>('createNewTerminalTab');
 
   let connectionInput = $state("");
-  
-  // Mock hosts for UI
-  interface Host {
-    id: string;
-    name: string;
-    username: string;
-    hostname: string;
-    port: number;
+  let filteredHosts = $derived(() => {
+    const search = connectionInput.toLowerCase().trim();
+    if (!search) return hostsState.value;
+    
+    return hostsState.value.filter(host => 
+      host.name.toLowerCase().includes(search) ||
+      host.hostname.toLowerCase().includes(search) ||
+      (host.username && host.username.toLowerCase().includes(search))
+    );
+  });
+
+  function isVaultUnlocked(): boolean {
+    if (activeVaultIdState.value === null) return false;
+    const vault = vaultsState.value.find(v => v.id === activeVaultIdState.value);
+    return vault?.isUnlocked ?? false;
   }
-  
-  let hosts = $state<Host[]>([
-    { id: "1", name: "Production Server", username: "ubuntu", hostname: "158.180.29.166", port: 22 },
-    { id: "2", name: "Staging Server", username: "dev", hostname: "staging.example.com", port: 2222 }
-  ]);
-  let isLoadingHosts = $state(false);
+
+  function getActiveVault() {
+    if (activeVaultIdState.value === null) return null;
+    return vaultsState.value.find(v => v.id === activeVaultIdState.value);
+  }
 
   /**
    * Handle input field Enter key
@@ -64,11 +72,18 @@
 
   function connectToHost(host: Host) {
     createNewTerminalTab({
-      username: host.username,
+      username: host.username || "root",
       hostname: host.hostname,
       port: host.port,
       awaitingPassword: true,
     });
+  }
+
+  function handleUnlockVault() {
+    const vault = getActiveVault();
+    if (vault) {
+      vaultUnlockDialogState.open(vault);
+    }
   }
 </script>
 
@@ -80,32 +95,82 @@
     onkeydown={handleKeyDown}
   />
   
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-    {#each hosts as host}
-      <button
-        class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors text-left group"
-        onmouseup={(e) => {
-          connectToHost(host);
-        }}
+  {#if !getActiveVault()}
+    <!-- No vault selected -->
+    <div class="flex flex-col items-center justify-center h-64 text-center">
+      <Lock size={48} class="text-muted-foreground mb-4" />
+      <h3 class="text-lg font-medium text-foreground mb-2">No Vault Selected</h3>
+      <p class="text-sm text-muted-foreground mb-4 max-w-sm">
+        Create or select a vault to manage your SSH hosts and credentials
+      </p>
+      <Button
+        variant="primary"
+        onclick={() => createVaultDialogState.set(true)}
+        class="flex items-center gap-2"
       >
-        <div class="flex items-center gap-3 mb-2">
-          <div class="p-2 rounded-lg bg-primary/10 text-primary group-hover:bg-primary/20 transition-colors">
-            <Server size={20} />
+        <Plus size={16} />
+        Create Vault
+      </Button>
+    </div>
+  {:else if !isVaultUnlocked()}
+    <!-- Vault locked -->
+    <div class="flex flex-col items-center justify-center h-64 text-center">
+      <Lock size={48} class="text-yellow-400 mb-4" />
+      <h3 class="text-lg font-medium text-foreground mb-2">Vault Locked</h3>
+      <p class="text-sm text-muted-foreground mb-4 max-w-sm">
+        Unlock your vault to access your SSH hosts
+      </p>
+      <Button
+        variant="primary"
+        onclick={handleUnlockVault}
+        class="flex items-center gap-2"
+      >
+        <Lock size={16} />
+        Unlock Vault
+      </Button>
+    </div>
+  {:else if hostsState.isLoading}
+    <!-- Loading -->
+    <div class="flex items-center justify-center h-64">
+      <RefreshCw size={24} class="animate-spin text-muted-foreground" />
+    </div>
+  {:else if hostsState.error}
+    <!-- Error -->
+    <div class="flex flex-col items-center justify-center h-64 text-center">
+      <p class="text-red-400 mb-4">{hostsState.error}</p>
+    </div>
+  {:else}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {#each filteredHosts() as host (host.id)}
+        <button
+          class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors text-left group"
+          onclick={() => connectToHost(host)}
+        >
+          <div class="flex items-center gap-3 mb-2">
+            <div class="p-2 rounded-lg bg-primary/10 text-primary group-hover:bg-primary/20 transition-colors">
+              <Server size={20} />
+            </div>
+            <div>
+              <h3 class="font-medium text-foreground">{host.name}</h3>
+              <p class="text-xs text-muted-foreground">
+                {host.username || "root"}@{host.hostname}{host.port !== 22 ? `:${host.port}` : ""}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 class="font-medium text-foreground">{host.name}</h3>
-            <p class="text-xs text-muted-foreground">{host.username}@{host.hostname}</p>
-          </div>
+        </button>
+      {/each}
+      
+      {#if filteredHosts().length === 0 && hostsState.value.length > 0}
+        <div class="col-span-full text-center py-8 text-muted-foreground">
+          No hosts match your search
         </div>
-      </button>
-    {/each}
-    
-    <button
-      class="p-4 rounded-lg border border-dashed border-border hover:border-primary/50 hover:bg-primary/5 transition-colors flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-primary"
-      onclick={() => createVaultDialogState.set(true)}
-    >
-      <Plus size={24} />
-      <span class="text-sm font-medium">Add New Host</span>
-    </button>
-  </div>
+      {:else if hostsState.value.length === 0}
+        <div class="col-span-full flex flex-col items-center justify-center py-8 text-center">
+          <Server size={32} class="text-muted-foreground mb-3" />
+          <p class="text-muted-foreground mb-2">No hosts in this vault yet</p>
+          <p class="text-xs text-muted-foreground">Add a host or use quick connect above</p>
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>

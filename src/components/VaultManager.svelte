@@ -1,45 +1,32 @@
 <script lang="ts">
-  import { Database, Cloud, HardDrive, Plus, RefreshCw, Trash2, AlertCircle } from "@lucide/svelte";
+  import { Database, Cloud, HardDrive, Plus, RefreshCw, Trash2, AlertCircle, Lock, Unlock } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
-  import VaultConflictDialog from "./VaultConflictDialog.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
+  import { vaultsState, activeVaultIdState, vaultUnlockDialogState } from "../states/vaults.svelte";
+  import { listVaults, lockVault, type VaultMetadata } from "$lib/vaults";
+  import { onMount } from "svelte";
 
-  // Mock types for UI only
-  interface VaultState {
-    id: string;
-    name: string;
-    storageType: 'local' | 'cloud' | 'self-hosted';
-    syncStatus: 'idle' | 'syncing' | 'conflict' | 'error';
-    secretsCount?: number;
-    isDirty?: boolean;
-  }
-
-  let conflictVault = $state<VaultState | null>(null);
   let isSyncing = $state(false);
-  
-  // Mock data for UI demonstration
-  let vaults = $state<VaultState[]>([
-    {
-      id: "1",
-      name: "Personal Vault",
-      storageType: "cloud",
-      syncStatus: "idle",
-      secretsCount: 12,
-      isDirty: false
-    },
-    {
-      id: "2",
-      name: "Work Vault",
-      storageType: "local",
-      syncStatus: "idle",
-      secretsCount: 5,
-      isDirty: true
-    }
-  ]);
-
-  let activeVaultId = $state<string | null>("1");
   let error = $state<string | null>(null);
   let isLoading = $state(false);
+
+  onMount(async () => {
+    await loadVaults();
+  });
+
+  async function loadVaults() {
+    try {
+      isLoading = true;
+      error = null;
+      const vaults = await listVaults();
+      vaultsState.set(vaults);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+      console.error("Failed to load vaults:", err);
+    } finally {
+      isLoading = false;
+    }
+  }
 
   function getStorageIcon(storageType: string) {
     switch (storageType) {
@@ -47,7 +34,7 @@
         return Cloud;
       case "local":
         return HardDrive;
-      case "self-hosted":
+      case "syncServer":
         return Database;
       default:
         return Database;
@@ -60,47 +47,48 @@
         return "Cloud";
       case "local":
         return "Local File";
-      case "self-hosted":
+      case "syncServer":
         return "Self-hosted";
       default:
         return storageType;
     }
   }
 
-  function getSyncStatusBadge(status: string) {
-    switch (status) {
-      case "syncing":
-        return "bg-blue-500/20 text-blue-400 border-blue-500/30";
-      case "conflict":
-        return "bg-yellow-500/20 text-yellow-400 border-yellow-500/30";
-      case "error":
-        return "bg-red-500/20 text-red-400 border-red-500/30";
-      case "idle":
-      default:
-        return "bg-green-500/20 text-green-400 border-green-500/30";
-    }
-  }
-
-  async function handleSyncVault(vaultId: string) {
-    // UI only
+  async function handleSyncVault(vaultId: number) {
+    // TODO: Implement sync for cloud vaults
     console.log("Sync vault", vaultId);
   }
 
   async function handleSyncAll() {
-    // UI only
     isSyncing = true;
-    setTimeout(() => {
+    try {
+      await loadVaults();
+    } finally {
       isSyncing = false;
-    }, 1000);
+    }
   }
 
-  async function handleDeleteVault(vaultId: string) {
-    // UI only
+  async function handleDeleteVault(vaultId: number) {
+    // TODO: Implement vault deletion with confirmation
     console.log("Delete vault", vaultId);
   }
 
-  function handleConflictResolved() {
-    conflictVault = null;
+  async function handleSelectVault(vault: VaultMetadata) {
+    if (vault.isUnlocked) {
+      activeVaultIdState.set(vault.id);
+    } else {
+      vaultUnlockDialogState.open(vault);
+    }
+  }
+
+  async function handleLockVault() {
+    try {
+      await lockVault();
+      await loadVaults();
+      activeVaultIdState.set(null);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
   }
 </script>
 
@@ -147,7 +135,7 @@
     <div class="flex items-center justify-center h-64">
       <RefreshCw size={24} class="animate-spin text-muted-foreground" />
     </div>
-  {:else if vaults.length === 0}
+  {:else if vaultsState.value.length === 0}
     <!-- Empty State -->
     <div class="flex flex-col items-center justify-center h-64 text-center">
       <Database size={48} class="text-muted-foreground mb-4" />
@@ -167,64 +155,65 @@
   {:else}
     <!-- Vault List -->
     <div class="flex-1 overflow-y-auto space-y-3">
-      {#each vaults as vault (vault.id)}
+      {#each vaultsState.value as vault (vault.id)}
         <div
-          class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors"
-          class:ring-2={activeVaultId === vault.id}
-          class:ring-primary={activeVaultId === vault.id}
+          class="w-full p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors text-left cursor-pointer"
+          class:ring-2={activeVaultIdState.value === vault.id}
+          class:ring-primary={activeVaultIdState.value === vault.id}
+          role="button"
+          tabindex="0"
+          onclick={() => handleSelectVault(vault)}
+          onkeydown={(e) => e.key === 'Enter' && handleSelectVault(vault)}
         >
           <div class="flex items-start justify-between">
             <div class="flex items-start gap-3 flex-1">
               <div class="p-2 rounded-lg bg-primary/10">
-                <svelte:component this={getStorageIcon(vault.storageType)} size={20} class="text-primary" />
+                <svelte:component this={getStorageIcon(vault.sourceType)} size={20} class="text-primary" />
               </div>
               <div class="flex-1 min-w-0">
-                <h3 class="font-medium text-foreground truncate">{vault.name}</h3>
+                <h3 class="font-medium text-foreground truncate flex items-center gap-2">
+                  {vault.name}
+                  {#if vault.isUnlocked}
+                    <Unlock size={14} class="text-green-400" />
+                  {:else}
+                    <Lock size={14} class="text-muted-foreground" />
+                  {/if}
+                </h3>
                 <div class="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
-                  <span>{getStorageLabel(vault.storageType)}</span>
-                  {#if vault.secretsCount !== undefined}
+                  <span>{getStorageLabel(vault.sourceType)}</span>
+                  {#if vault.isUnlocked}
                     <span>•</span>
-                    <span>{vault.secretsCount} credentials</span>
-                  {/if}
-                  {#if vault.isDirty}
+                    <span class="text-green-400">Unlocked</span>
+                  {:else}
                     <span>•</span>
-                    <span class="text-yellow-400">Unsaved changes</span>
+                    <span>Locked</span>
                   {/if}
-                </div>
-                <div class="mt-2">
-                  <span
-                    class="inline-flex items-center px-2 py-1 rounded text-xs border {getSyncStatusBadge(vault.syncStatus)}"
-                  >
-                    {#if vault.syncStatus === "syncing"}
-                      <RefreshCw size={12} class="mr-1 animate-spin" />
-                      Syncing...
-                    {:else if vault.syncStatus === "conflict"}
-                      <AlertCircle size={12} class="mr-1" />
-                      Conflict
-                    {:else if vault.syncStatus === "error"}
-                      <AlertCircle size={12} class="mr-1" />
-                      Error
-                    {:else}
-                      Synced
-                    {/if}
-                  </span>
                 </div>
               </div>
             </div>
 
             <!-- Actions -->
             <div class="flex items-center gap-2 ml-4">
-              {#if vault.storageType === "cloud" && vault.syncStatus !== "syncing"}
+              {#if vault.sourceType === "cloud"}
                 <button
-                  onclick={() => handleSyncVault(vault.id)}
+                  onclick={(e) => { e.stopPropagation(); handleSyncVault(vault.id); }}
                   class="p-2 rounded-lg hover:bg-secondary/60 transition-colors text-foreground"
                   title="Sync vault"
                 >
                   <RefreshCw size={16} />
                 </button>
               {/if}
+              {#if vault.isUnlocked && activeVaultIdState.value === vault.id}
+                <button
+                  onclick={(e) => { e.stopPropagation(); handleLockVault(); }}
+                  class="p-2 rounded-lg hover:bg-yellow-500/20 transition-colors text-yellow-400"
+                  title="Lock vault"
+                >
+                  <Lock size={16} />
+                </button>
+              {/if}
               <button
-                onclick={() => handleDeleteVault(vault.id)}
+                onclick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}
                 class="p-2 rounded-lg hover:bg-red-500/20 transition-colors text-red-400"
                 title="Delete vault"
               >
@@ -232,38 +221,8 @@
               </button>
             </div>
           </div>
-
-          {#if vault.syncStatus === "conflict"}
-            <div class="mt-3 p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 text-sm">
-              <div class="flex items-center gap-2 mb-2">
-                <AlertCircle size={14} />
-                <span class="font-medium">Sync Conflict Detected</span>
-              </div>
-              <p class="text-xs mb-2">
-                This vault has been modified on another device. Please resolve the conflict.
-              </p>
-              <Button
-                variant="ghost"
-                onclick={() => conflictVault = vault}
-                class="text-xs h-7"
-              >
-                Resolve Conflict
-              </Button>
-            </div>
-          {/if}
         </div>
       {/each}
     </div>
   {/if}
 </div>
-
-<!-- Dialogs -->
-
-{#if conflictVault}
-  <VaultConflictDialog
-    isOpen={true}
-    vault={conflictVault}
-    onClose={() => conflictVault = null}
-    onResolved={handleConflictResolved}
-  />
-{/if}

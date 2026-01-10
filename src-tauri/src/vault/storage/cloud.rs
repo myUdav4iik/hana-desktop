@@ -2,9 +2,26 @@ use hana_vault::{Result, Vault, VaultError};
 use super::VaultStorage; // relative import since we are in storage module
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use sha2::{Digest, Sha256};
-use tauri::async_runtime::block_on;
 
 use crate::{get_config_env, oauth::TokenStorage};
+
+/// Helper function to run async code in a blocking context without nested runtime issues.
+/// Spawns a new thread with its own runtime to avoid "Cannot start a runtime from within a runtime" errors.
+fn run_blocking<F, T>(future: F) -> std::result::Result<T, String>
+where
+    F: std::future::Future<Output = std::result::Result<T, String>> + Send + 'static,
+    T: Send + 'static,
+{
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Failed to create runtime: {}", e))?
+            .block_on(future)
+    })
+    .join()
+    .map_err(|_| "Thread join error".to_string())?
+}
 
 pub struct CloudStorage {
     access_token: String,
@@ -31,40 +48,36 @@ impl CloudStorage {
 impl VaultStorage for CloudStorage {
     fn fetch(&self, password: &str) -> Result<Vault> {
         let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
-        
         let access_token = self.access_token.clone();
-        let (bytes, server_hash) = std::thread::spawn(move || {
-            block_on(async {
-                let client = reqwest::Client::new();
-                let response = client
-                    .get(&url)
-                    .header(AUTHORIZATION, format!("Bearer {}", access_token))
-                    .header(ACCEPT, "application/octet-stream")
-                    .send()
-                    .await
-                    .map_err(|e| format!("Network error: {}", e))?;
+        
+        let (bytes, server_hash) = run_blocking(async move {
+            let client = reqwest::Client::new();
+            let response = client
+                .get(&url)
+                .header(AUTHORIZATION, format!("Bearer {}", access_token))
+                .header(ACCEPT, "application/octet-stream")
+                .send()
+                .await
+                .map_err(|e| format!("Network error: {}", e))?;
 
-                if !response.status().is_success() {
-                    return Err(format!(
-                        "Failed to fetch vault: {}",
-                        response.status()
-                    ));
-                }
+            if !response.status().is_success() {
+                return Err(format!(
+                    "Failed to fetch vault: {}",
+                    response.status()
+                ));
+            }
 
-                let server_hash = response.headers()
-                    .get("X-Vault-Hash")
-                    .and_then(|h| h.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
+            let server_hash = response.headers()
+                .get("X-Vault-Hash")
+                .and_then(|h| h.to_str().ok())
+                .unwrap_or("")
+                .to_string();
 
-                let bytes = response.bytes().await
-                    .map_err(|e| format!("Failed to read bytes: {}", e))?;
+            let bytes = response.bytes().await
+                .map_err(|e| format!("Failed to read bytes: {}", e))?;
 
-                Ok((bytes, server_hash))
-            })
+            Ok((bytes, server_hash))
         })
-        .join()
-        .map_err(|_| VaultError::NotFound("Thread join error".to_string()))?
         .map_err(|e| VaultError::NotFound(e))?;
 
         // Verify hash
@@ -90,24 +103,26 @@ impl VaultStorage for CloudStorage {
 
     fn delete(&self) -> Result<()> {
         let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
-        let client = reqwest::Client::new();
+        let access_token = self.access_token.clone();
 
-        let response = block_on(async {
-            client
+        run_blocking(async move {
+            let client = reqwest::Client::new();
+            let response = client
                 .delete(&url)
-                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
+                .header(AUTHORIZATION, format!("Bearer {}", access_token))
                 .send()
                 .await
-        })
-        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
+                .map_err(|e| format!("Network error: {}", e))?;
 
-        if !response.status().is_success() {
-            return Err(VaultError::NotFound(format!(
-                "Failed to delete vault: {}",
-                response.status()
-            )));
-        }
-        Ok(())
+            if !response.status().is_success() {
+                return Err(format!(
+                    "Failed to delete vault: {}",
+                    response.status()
+                ));
+            }
+            Ok(())
+        })
+        .map_err(|e| VaultError::NotFound(e))
     }
 
     fn get_name(&self) -> String {
@@ -120,27 +135,29 @@ impl VaultStorage for CloudStorage {
 
     fn get_uid(&self) -> Result<String> {
         let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
-        let client = reqwest::Client::new();
+        let access_token = self.access_token.clone();
 
-        let response = block_on(async {
-            client
+        let bytes = run_blocking(async move {
+            let client = reqwest::Client::new();
+            let response = client
                 .get(&url)
-                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
+                .header(AUTHORIZATION, format!("Bearer {}", access_token))
                 .header(ACCEPT, "application/octet-stream")
                 .send()
                 .await
+                .map_err(|e| format!("Network error: {}", e))?;
+
+            if !response.status().is_success() {
+                return Err(format!(
+                    "Failed to fetch vault: {}",
+                    response.status()
+                ));
+            }
+
+            response.bytes().await
+                .map_err(|e| format!("Failed to read bytes: {}", e))
         })
-        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
-
-        if !response.status().is_success() {
-            return Err(VaultError::NotFound(format!(
-                "Failed to fetch vault: {}",
-                response.status()
-            )));
-        }
-
-        let bytes = block_on(response.bytes())
-            .map_err(|e| VaultError::NotFound(format!("Failed to read bytes: {}", e)))?;
+        .map_err(|e| VaultError::NotFound(e))?;
         
         Vault::get_id_from_bytes(&bytes).map(|uid| uid.to_string())
     }

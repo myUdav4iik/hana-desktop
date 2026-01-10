@@ -5,6 +5,7 @@
   import type { Tab } from "../types/tab";
   import TerminalTab from "./TerminalTab.svelte";
   import { blur } from "svelte/transition";
+  import { isResizingState } from "../states/misc.svelte";
 
   interface Props {
     tabs: Tab[];
@@ -96,7 +97,7 @@
         // For simplicity, we use the same animation, GSAP handles partial updates well.
         gsap.to(containerElement, {
           x: currentTranslateX,
-          duration: 0.33,
+          duration: isResizingState.value ? 0 : 0.33,
           ease: "elastic.out(0.6, 0.9)",
           // Don't overwrite scale animations, only x
           overwrite: false,

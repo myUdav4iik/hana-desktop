@@ -18,3 +18,10 @@ export const sideMenuPinnedState = $state({
     this.value = _value;
   }
 });
+
+export const isResizingState = $state({
+  value: false,
+  set(_value: boolean) {
+    this.value = _value;
+  }
+});

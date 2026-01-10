@@ -1,25 +1,42 @@
 <script lang="ts">
-  import { X, FolderOpen } from "@lucide/svelte";
+  import { FolderOpen, Eye, EyeOff } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
   import Input from "./ui/Input.svelte";
   import Dialog from "./ui/Dialog.svelte";
-  import { createVault } from "$lib/vaults";
+  import Checkbox from "./ui/Checkbox.svelte";
+  import { createVault, listVaults } from "$lib/vaults";
   import { createVaultDialogState } from "../states/misc.svelte";
-
-  interface Props {
-    isOpen: boolean;
-    onClose: () => void;
-  }
+  import { vaultsState, activeVaultIdState } from "../states/vaults.svelte";
+  import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
   let vaultName = $state("");
   let password = $state("");
   let confirmPassword = $state("");
-  let storageType = $state<"Cloud" | "Local" | "SyncServer">("Cloud");
+  let showPassword = $state(false);
+  let storageType = $state<"Cloud" | "Local" | "SyncServer">("Local");
+  let localPath = $state("");
+  let savePassword = $state(true);
   let isSubmitting = $state(false);
   let error = $state<string | null>(null);
 
   function onClose() {
     createVaultDialogState.set(false);
+  }
+
+  async function handleBrowseFolder() {
+    try {
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "Select folder for vault file",
+      });
+      
+      if (selected && typeof selected === 'string') {
+        localPath = selected;
+      }
+    } catch (err) {
+      console.error("Failed to open folder dialog:", err);
+    }
   }
 
   async function handleSubmit() {
@@ -35,21 +52,31 @@
       return;
     }
 
+    if (storageType === "Local" && !localPath) {
+      error = "Please select a folder for the vault file";
+      return;
+    }
+
     try {
       isSubmitting = true;
       error = null;
 
-      console.log('create vault')
-      await createVault(vaultName.trim(), password, storageType);
+      const config = storageType === "Local" ? { path: localPath } : undefined;
+      const newVault = await createVault(vaultName.trim(), password, storageType, config, savePassword);
+      
+      // Refresh vault list
+      const vaults = await listVaults();
+      vaultsState.set(vaults);
+      
+      // Select the new vault
+      activeVaultIdState.set(newVault.id);
       
       // Reset form and close
-      vaultName = "";
-      password = "";
-      confirmPassword = "";
+      resetForm();
       onClose();
     } catch (err) {
-      error = err instanceof Error ? err.message : "Failed to create vault";
-      console.log(err);
+      error = err instanceof Error ? err.message : String(err);
+      console.error("Failed to create vault:", err);
     } finally {
       isSubmitting = false;
     }
@@ -60,14 +87,21 @@
       isSubmitting = true;
       error = null;
 
-      // Mock load
-      console.log("Load vault from file");
+      const selected = await openDialog({
+        filters: [{ name: "Hana Vault", extensions: ["hev"] }],
+        multiple: false,
+        title: "Select vault file to import",
+      });
 
-      // Reset and close
-      vaultName = "";
-      password = "";
-      confirmPassword = "";
-      onClose();
+      if (!selected || typeof selected !== 'string') {
+        isSubmitting = false;
+        return;
+      }
+
+      // TODO: Implement vault import from file
+      // This would need a backend command to register an existing vault file
+      console.log("Import vault from:", selected);
+      error = "Vault import is not yet implemented";
     } catch (err) {
       error = err instanceof Error ? err.message : "Failed to load vault";
     } finally {
@@ -76,21 +110,27 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.shiftKey) {
       handleSubmit();
     } else if (e.key === "Escape") {
       onClose();
     }
   }
 
+  function resetForm() {
+    vaultName = "";
+    password = "";
+    confirmPassword = "";
+    localPath = "";
+    showPassword = false;
+    error = null;
+    isSubmitting = false;
+  }
+
   // Reset form when dialog opens
   $effect(() => {
     if (createVaultDialogState.value) {
-      vaultName = "";
-      password = "";
-      confirmPassword = "";
-      error = null;
-      isSubmitting = false;
+      resetForm();
     }
   });
 </script>
@@ -131,9 +171,9 @@
           disabled={isSubmitting}
           class="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         >
-          <option value="Cloud">Cloud (Auto-sync)</option>
           <option value="Local">Local File</option>
-          <option value="SyncServer">Self-hosted (Coming soon)</option>
+          <option value="Cloud">Cloud (Auto-sync)</option>
+          <option value="SyncServer" disabled>Self-hosted (Coming soon)</option>
         </select>
         <p class="text-xs text-muted-foreground">
           {#if storageType === "Cloud"}
@@ -146,32 +186,85 @@
         </p>
       </div>
 
+      {#if storageType === "Local"}
+        <div class="space-y-2">
+          <label for="localPath" class="text-sm font-medium text-foreground">
+            Save Location
+          </label>
+          <div class="flex gap-2">
+            <Input
+              id="localPath"
+              type="text"
+              bind:value={localPath}
+              placeholder="Select folder..."
+              disabled={isSubmitting}
+              class="flex-1"
+            />
+            <Button
+              variant="secondary"
+              onclick={handleBrowseFolder}
+              disabled={isSubmitting}
+              class="shrink-0"
+            >
+              <FolderOpen size={16} />
+            </Button>
+          </div>
+          <p class="text-xs text-muted-foreground">
+            Vault file will be saved as <span class="font-mono text-foreground">{vaultName || 'VaultName'}.hev</span>
+          </p>
+        </div>
+      {/if}
+
       <div class="space-y-2">
         <label for="password" class="text-sm font-medium text-foreground">
           Master Password
         </label>
-        <Input
-          id="password"
-          type="password"
-          bind:value={password}
-          placeholder="Enter master password"
-          disabled={isSubmitting}
-          onkeydown={handleKeyDown}
-        />
+        <div class="relative">
+          <Input
+            id="password"
+            type={showPassword ? "text" : "password"}
+            bind:value={password}
+            placeholder="Enter master password"
+            disabled={isSubmitting}
+            onkeydown={handleKeyDown}
+            class="pr-10"
+          />
+          <button
+            type="button"
+            class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+            onclick={() => showPassword = !showPassword}
+          >
+            {#if showPassword}
+              <EyeOff size={18} />
+            {:else}
+              <Eye size={18} />
+            {/if}
+          </button>
+        </div>
       </div>
 
       <div class="space-y-2">
         <label for="confirmPassword" class="text-sm font-medium text-foreground">
           Confirm Password
         </label>
-        <Input
-          id="confirmPassword"
-          type="password"
-          bind:value={confirmPassword}
-          placeholder="Confirm master password"
-          disabled={isSubmitting}
-          onkeydown={handleKeyDown}
-        />
+        <div class="relative">
+          <Input
+            id="confirmPassword"
+            type={showPassword ? "text" : "password"}
+            bind:value={confirmPassword}
+            placeholder="Confirm master password"
+            disabled={isSubmitting}
+            onkeydown={handleKeyDown}
+            class="pr-10"
+          />
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <Checkbox id="savePassword" bind:checked={savePassword} />
+        <label for="savePassword" class="text-sm text-muted-foreground cursor-pointer">
+          Save password in system keyring
+        </label>
       </div>
 
       <p class="text-xs text-muted-foreground">
@@ -192,7 +285,7 @@
           <Button
             variant="primary"
             onclick={handleSubmit}
-            disabled={isSubmitting || !vaultName.trim() || !password.trim() || !confirmPassword.trim() || storageType === "SyncServer"}
+            disabled={isSubmitting || !vaultName.trim() || !password.trim() || !confirmPassword.trim() || storageType === "SyncServer" || (storageType === "Local" && !localPath)}
           >
             {isSubmitting ? "Creating..." : "Create Vault"}
           </Button>

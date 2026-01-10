@@ -56,9 +56,8 @@
   }
 </script>
 
-<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background/50 border border-border">
+{#snippet content()}
   {@const Icon = getStatusIcon(syncStatus)}
-
   <Icon
     size={14}
     class="{getStatusColor(syncStatus)} {syncStatus === 'syncing' ? 'animate-spin' : ''}"
@@ -73,4 +72,8 @@
       ({vaultCount})
     </span>
   {/if}
+{/snippet}
+
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background/50 border border-border">
+  {@render content()}
 </div>

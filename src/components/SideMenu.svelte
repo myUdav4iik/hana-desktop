@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Pin } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
-  import { platformState } from "../states/misc.svelte";
+  import { isResizingState, platformState } from "../states/misc.svelte";
   import { cn } from "$lib/utils";
   import { sidebarViews, getPreference, setPreference } from "$lib/misc";
   import { onMount } from "svelte";
@@ -29,10 +29,9 @@
   });
 
   let panelWidth = $state(width);
-  let isResizing = $state(false);
 
   onMount(async () => {
-    const saved = await getPreference("sideMenu-width");
+    let saved = await getPreference("sideMenu-width");
     if (typeof saved === "number") {
       width = saved;
       panelWidth = saved;
@@ -41,10 +40,11 @@
 
   function onPin() {
     sideMenuPinnedState.value = !sideMenuPinnedState.value;
+    setPreference("sideMenuPinned", sideMenuPinnedState.value);
   }
 
   function startResizing(e: MouseEvent) {
-    isResizing = true;
+    isResizingState.set(true);
     const startX = e.clientX;
     const startWidth = panelWidth;
 
@@ -57,10 +57,10 @@
     }
 
     function handleMouseUp() {
-      isResizing = false;
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
       setPreference("sideMenu-width", panelWidth);
+      isResizingState.set(false);
     }
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -76,25 +76,26 @@
   });
 </script>
 
-<!-- the translate here when the sidepanel is incremented by 1.3rem because theres the inset which accounts for 0.5rem on both sides and then some because the sidepanel is blurred -->
 <div
-  class={cn(
-    "absolute overflow-hidden bg-titlebar-background backdrop-blur-sm z-10 transform-gpu",
-    sideMenuPinnedState.value ?  "inset-0" : "rounded-xl inset-2",
-    activePanel
-      ? ""
-      : "-translate-x-[calc(100%+1.3rem)] scale-80 " +
-          (isLinux ? "opacity-0" : "blur-xl"),
-    isResizing ? "transition-none" : "transition-all duration-300"
-  )}
-  style="width: {panelWidth}px"
->
-  <div
     class="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize hover:bg-muted-foreground/20 active:bg-muted-foreground/40 transition-colors z-50"
     onmousedown={startResizing}
     role="separator"
     aria-orientation="vertical"
   ></div>
+
+<!-- the translate here when the sidepanel is incremented by 1.3rem because theres the inset which accounts for 0.5rem on both sides and then some because the sidepanel is blurred -->
+<div
+  class={cn(
+    "absolute overflow-hidden rounded-xl bg-titlebar-background backdrop-blur-sm z-10 transform-gpu",
+    sideMenuPinnedState.value ?  "inset-0 bg-background" : "inset-2",
+    activePanel
+      ? ""
+      : "-translate-x-[calc(100%+1.3rem)] scale-80 " +
+          (isLinux ? "opacity-0" : "blur-xl"),
+    isResizingState.value ? "" : "transition-all duration-300"
+  )}
+  style="width: {panelWidth}px"
+>
   <div
     class={cn(
       "flex items-center border-b justify-between p-4",
@@ -116,11 +117,11 @@
 
   <div class="relative -z-10" style="height: calc(100% - 4rem);">
     <div
-      class="transform-gpu transition-transform duration-300 ease-in-out"
+      class={cn("transform-gpu", isResizingState.value ? "" : "transition-transform duration-300 ease-in-out")}
       style="transform: translateY({getPanelTranslateY()}%);"
     >
       {#each sidebarViews as panel, index}
-        <div class={cn("overflow-y-auto transition-[height] duration-300", sideMenuPinnedState.value ?  "h-[calc(100vh-7.3rem)]" : "h-[calc(100vh-8.3rem)]")}>
+        <div class={cn("overflow-y-auto", sideMenuPinnedState.value ?  "h-[calc(100vh-7.3rem)]" : "h-[calc(100vh-8.3rem)]", isResizingState.value ? "" : "transition-[height] duration-300")}>
           {#if panel.component}
             {@const PanelComponent = panel.component}
             <PanelComponent />
