@@ -16,13 +16,13 @@
   import TabBar from "../../components/TabBar.svelte";
   import TabContent from "../../components/TabContent.svelte";
   import Sidebar from "../../components/Sidebar.svelte";
-  import SidePanel from "../../components/SidePanel.svelte";
+  import SideMenu from "../../components/SideMenu.svelte";
   import WorkspaceSelector from "../../components/VaultSelector.svelte";
   import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
-  import { platformState, createVaultDialogState } from "../../states/misc.svelte";
+  import { platformState, createVaultDialogState, sideMenuPinnedState } from "../../states/misc.svelte";
 
   const isMac = platformState.value === "macos";
   const isLinux = platformState.value === "linux";
@@ -33,6 +33,7 @@
   // ============================================
 
   let activePanel = $state<string | null>(null);
+  let sideMenuWidth = $state(320);
 
   /**
    * Toggles the sidebar panel on/off
@@ -271,13 +272,19 @@
     </div>
     <div class="relative flex-1 overflow-hidden m-1 ml-0 rounded-xl">
       <!-- Side Panel -->
-      <SidePanel {activePanel} onClose={closePanel} />
+      <SideMenu bind:width={sideMenuWidth} {activePanel} onClose={closePanel} />
 
       <!-- Main content with blur effect when panel is open -->
       <div
-        class="main-content h-full {activePanel
-          ? (isLinux ? 'opacity-20' : 'blur-sm') + ' pointer-events-none'
+        class="main-content h-full ml-auto {activePanel && !sideMenuPinnedState.value
+          ? (isLinux ? 'opacity-20' : 'blur-sm')
           : ''} transition-all duration-300"
+          onclick={() => {
+            if (activePanel && !sideMenuPinnedState.value) {
+              closePanel();
+            }
+          }}
+        style="width: calc(100% - ({activePanel && sideMenuPinnedState.value ? sideMenuWidth : 0}px));"
       >
         <!-- Tab content with modular TabContent component -->
         <TabContent

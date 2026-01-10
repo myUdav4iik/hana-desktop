@@ -1,12 +1,45 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  User,
+  Settings,
+  Vault,
+  Key,
+  Server,
+  FolderOpen,
+  Sparkles,
+} from "@lucide/svelte";
+import Account from "../components/side-panels/Account.svelte";
+import { load } from "@tauri-apps/plugin-store";
+import AI from "../components/side-panels/AI.svelte";
+
+export const sidebarViews = [
+  { id: "hosts", icon: Server, title: "Hosts" },
+  { id: "credentials", icon: Key, title: "Credentials" },
+  { id: "files", icon: FolderOpen, title: "Files" },
+  { id: "ai", icon: Sparkles, title: "AI", component: AI },
+  { id: "account", icon: User, title: "Account", component: Account },
+  { id: "settings", icon: Settings, title: "Settings" },
+];
 
 /**
  * Opens a URL in the default browser
  */
-export async function openURL(
-  url: string
-) {
+export async function openURL(url: string) {
   return await invoke("open_url", {
-    url
+    url,
   });
+}
+
+export async function setPreference(
+  key: string,
+  value: string | boolean | number
+) {
+  const store = await load("preferences.json");
+  await store.set(key, value);
+  await store.save();
+}
+
+export async function getPreference(key: string) {
+  const store = await load("preferences.json");
+  return await store.get(key);
 }

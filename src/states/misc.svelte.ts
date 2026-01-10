@@ -11,3 +11,10 @@ export const createVaultDialogState = $state({
     this.value = _value;
   }
 });
+
+export const sideMenuPinnedState = $state({
+  value: false,
+  set(_value: boolean) {
+    this.value = _value;
+  }
+});

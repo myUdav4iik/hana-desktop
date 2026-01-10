@@ -24,6 +24,7 @@
     }
   },
   "bundle": {
+    "publisher": "Maciej Gomoła",
     "active": true,
     "targets": "all",
     "icon": [
@@ -37,6 +38,11 @@
       "minimumSystemVersion": "26.0",
       "files": {
         "Resources/Assets.car": "resources/Assets.car"
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
       }
     }
   }

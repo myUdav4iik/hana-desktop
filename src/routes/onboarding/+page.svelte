@@ -11,6 +11,7 @@
   } from "$lib/auth";
   import { LazyStore } from "@tauri-apps/plugin-store";
   import { cn } from "$lib/utils";
+  import Checkbox from "../../components/ui/Checkbox.svelte";
 
   let currentStep = $state(0);
   let isTransitioning = $state(false);
@@ -20,6 +21,7 @@
   let showDebugInput = $state(false);
   let debugCallbackUrl = $state("");
   let isFinished = $state(false);
+  let analyticsOptIn = $state(false);
 
   const steps = [
     {
@@ -31,10 +33,15 @@
     {
       id: "login",
       title: "Sign in",
-      // subtitle: "Sync your settings across devices",
       description:
-        "Use your Hana account to enable cloud features, sync and collaboration",
+        "Use your Hana account to enable cloud features",
     },
+    {
+      id: "analytics",
+      title: "Help us improve Hana",
+      description:
+        "Opt-in to anonymous usage analytics to help us make Hana better",
+    }
   ];
 
   function nextStep() {
@@ -171,7 +178,7 @@
           {/if}
         </Button>
         <br>
-        <Button variant="ghost" onclick={onFinishOnboarding}>Skip sign in</Button>
+        <Button variant="ghost" onclick={nextStep}>Skip sign in</Button>
 
         <!-- Debug OAuth Callback Input -->
         <div class="mt-4">
@@ -198,6 +205,14 @@
             </div>
           {/if}
         </div>
+      </div>
+      {:else if currentStep === 2}
+      <!-- Step 3: Analytics -->
+      <div class="text-center space-y-4">
+        <h1 class="text-3xl font-semibold text-primary">{steps[currentStep].title}</h1>
+        <p class="text-muted-foreground">{steps[currentStep].description}</p>
+        <Checkbox bind:checked={analyticsOptIn} /> <span>I agree to share anonymous usage analytics with Hana</span>
+        <Button onclick={nextStep}>Done</Button>
       </div>
     {/if}
   </div>
