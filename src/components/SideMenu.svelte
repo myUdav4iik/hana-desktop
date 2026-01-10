@@ -76,12 +76,14 @@
   });
 </script>
 
-<div
-    class="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize hover:bg-muted-foreground/20 active:bg-muted-foreground/40 transition-colors z-50"
+<div class="absolute top-0 bottom-0 flex items-center z-50 group" style="left: {panelWidth + (sideMenuPinnedState.value ? 2 : 6)}px;">
+  <div
+    class="w-[5px] rounded-[5px] h-18 cursor-ew-resize group-hover:bg-muted-foreground/20 active:bg-muted-foreground/40 transition-colors"
     onmousedown={startResizing}
     role="separator"
     aria-orientation="vertical"
   ></div>
+</div>
 
 <!-- the translate here when the sidepanel is incremented by 1.3rem because theres the inset which accounts for 0.5rem on both sides and then some because the sidepanel is blurred -->
 <div
@@ -107,7 +109,7 @@
         ?.title || lastActivePanel}
     </h2>
     <Button
-      variant="ghost"
+      variant={sideMenuPinnedState.value ?  "secondary" : "ghost"}
       class="w-8 h-8 p-0 flex items-center justify-center"
       onclick={onPin}
     >
