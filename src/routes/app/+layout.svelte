@@ -22,7 +22,7 @@
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import VaultWatcher from "../../components/watchers/VaultWatcher.svelte";
-  import { platformState } from "../../states/misc.svelte";
+  import { platformState, createVaultDialogState } from "../../states/misc.svelte";
 
   const isMac = platformState.value === "macos";
   const isLinux = platformState.value === "linux";
@@ -33,7 +33,6 @@
   // ============================================
 
   let activePanel = $state<string | null>(null);
-  let showCreateVaultDialog = $state(false);
 
   /**
    * Toggles the sidebar panel on/off
@@ -49,10 +48,6 @@
 
   function closePanel() {
     activePanel = null;
-  }
-
-  function openCreateVaultDialog() {
-    showCreateVaultDialog = true;
   }
 
   // ============================================
@@ -198,7 +193,6 @@
 
   // Provide the function to child components via context
   setContext("createNewTerminalTab", addNewTerminalTab);
-  setContext("openCreateVaultDialog", openCreateVaultDialog);
 
   /**
    * Updates a tab's internal state (e.g., when connecting to a host)
@@ -300,10 +294,7 @@
 </div>
 
 <!-- Global Dialogs -->
-<CreateVaultDialog
-  isOpen={showCreateVaultDialog}
-  onClose={() => (showCreateVaultDialog = false)}
-/>
+<CreateVaultDialog />
 
 <style>
   @keyframes contentIn {

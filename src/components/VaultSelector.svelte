@@ -10,8 +10,7 @@
   import { getContext } from "svelte";
   import type { VaultMetadata } from "$lib/vaults";
   import { activeVaultIdState, vaultsState } from "../states/vaults.svelte";
-
-  const openCreateVaultDialog = getContext<() => void>("openCreateVaultDialog");
+  import { createVaultDialogState } from "../states/misc.svelte";
 
   let isOpen = $state(false);
   let dropdownRef: HTMLDivElement;
@@ -34,7 +33,6 @@
     return () => document.removeEventListener("click", handleClickOutside);
   });
 
-  const vaultsContext = getContext<() => { vaults: VaultMetadata[] }>("vaults");
   // Fetch vaults on mount
   $effect(() => {
     vaults = vaultsState.value || [];
@@ -57,12 +55,11 @@
   }
 
   function handleAddVault() {
-    if (openCreateVaultDialog) openCreateVaultDialog();
+    createVaultDialogState.set(true);
     isOpen = false;
   }
 
   function getIconComponent(sourceType: VaultMetadata["sourceType"]) {
-    console.log("sourceType:", sourceType, "type:", typeof sourceType)
     switch (sourceType) {
       case "local":
         return FolderOpen;

@@ -88,11 +88,10 @@ struct VaultObject {
 
 pub fn create_vault(
     app_handle: &tauri::AppHandle,
-    name: String,
     password: String,
     path: PathBuf,
 ) -> Result<FileStorage> {
-    let vault = Vault::new(&name, &password).map_err(|e| VaultError::NotFound(e.to_string()))?;
+    let vault = Vault::new(&password).map_err(|e| VaultError::NotFound(e.to_string()))?;
 
     let storage = FileStorage::new(path.clone());
     storage.save(&vault)?;

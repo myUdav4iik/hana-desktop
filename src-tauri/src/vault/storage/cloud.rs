@@ -31,35 +31,43 @@ impl CloudStorage {
 impl VaultStorage for CloudStorage {
     fn fetch(&self, password: &str) -> Result<Vault> {
         let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
-        let client = reqwest::Client::new();
+        
+        let access_token = self.access_token.clone();
+        let (bytes, server_hash) = std::thread::spawn(move || {
+            block_on(async {
+                let client = reqwest::Client::new();
+                let response = client
+                    .get(&url)
+                    .header(AUTHORIZATION, format!("Bearer {}", access_token))
+                    .header(ACCEPT, "application/octet-stream")
+                    .send()
+                    .await
+                    .map_err(|e| format!("Network error: {}", e))?;
 
-        let response = block_on(async {
-            client
-                .get(&url)
-                .header(AUTHORIZATION, format!("Bearer {}", self.access_token))
-                .header(ACCEPT, "application/octet-stream")
-                .send()
-                .await
+                if !response.status().is_success() {
+                    return Err(format!(
+                        "Failed to fetch vault: {}",
+                        response.status()
+                    ));
+                }
+
+                let server_hash = response.headers()
+                    .get("X-Vault-Hash")
+                    .and_then(|h| h.to_str().ok())
+                    .unwrap_or("")
+                    .to_string();
+
+                let bytes = response.bytes().await
+                    .map_err(|e| format!("Failed to read bytes: {}", e))?;
+
+                Ok((bytes, server_hash))
+            })
         })
-        .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
-
-        if !response.status().is_success() {
-            return Err(VaultError::NotFound(format!(
-                "Failed to fetch vault: {}",
-                response.status()
-            )));
-        }
-
-        let headers = response.headers().clone();
-        let bytes = block_on(response.bytes())
-            .map_err(|e| VaultError::NotFound(format!("Failed to read bytes: {}", e)))?;
+        .join()
+        .map_err(|_| VaultError::NotFound("Thread join error".to_string()))?
+        .map_err(|e| VaultError::NotFound(e))?;
 
         // Verify hash
-        let server_hash = headers
-            .get("X-Vault-Hash")
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("");
-
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
         let computed_hash = hex::encode(hasher.finalize());
@@ -188,7 +196,7 @@ pub async fn find_vaults(_app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn V
 pub async fn create_vault(
     _app_handle: &tauri::AppHandle,
     name: String,
-    _password: String,
+    password: String,
 ) -> Result<CloudStorage> {
     let access_token = TokenStorage::get_access_token()
         .map_err(|e| VaultError::NotFound(format!("Failed to get access token: {}", e)))?;
@@ -197,12 +205,24 @@ pub async fn create_vault(
         .or(Some("https://hanassh.com".to_string()))
         .unwrap();
 
+    // Create a new vault and export it
+    let vault = Vault::new(&password)
+        .map_err(|e| VaultError::NotFound(format!("Failed to create local vault: {}", e)))?;
+    
+    let bytes = vault.export_to_bytes()
+        .map_err(|e| VaultError::NotFound(format!("Failed to export vault: {}", e)))?;
+
+    // Calculate hash
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let hash = hex::encode(hasher.finalize());
+
     let response = client
         .post(&format!("{}/api/v1/vaults", base_uri))
         .header(AUTHORIZATION, format!("Bearer {}", access_token))
-        .json(&serde_json::json!({
-            "name": name,
-        }))
+        .header("Content-Type", "application/octet-stream")
+        .query(&[("name", &name), ("hash", &hash)])
+        .body(bytes)
         .send()
         .await
         .map_err(|e| VaultError::NotFound(format!("Network error: {}", e)))?;
@@ -213,6 +233,8 @@ pub async fn create_vault(
             response.status()
         )));
     }
+
+    dbg!(&response);
 
     let metadata: VaultMetadata = response
         .json()

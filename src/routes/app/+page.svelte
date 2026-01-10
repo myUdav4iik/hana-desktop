@@ -4,10 +4,10 @@
   import { getContext, onMount } from "svelte";
   import { Server, Plus } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
+  import { createVaultDialogState } from "../../states/misc.svelte";
 
   // Get the parent layout context for creating new tabs
   const createNewTerminalTab = getContext<(connectionInfo?: any) => void>('createNewTerminalTab');
-  const openCreateVaultDialog = getContext<() => void>('openCreateVaultDialog');
 
   let connectionInput = $state("");
   
@@ -102,7 +102,7 @@
     
     <button
       class="p-4 rounded-lg border border-dashed border-border hover:border-primary/50 hover:bg-primary/5 transition-colors flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-primary"
-      onclick={() => openCreateVaultDialog()}
+      onclick={() => createVaultDialogState.set(true)}
     >
       <Plus size={24} />
       <span class="text-sm font-medium">Add New Host</span>

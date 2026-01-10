@@ -4,3 +4,10 @@ export const platformState = $state({
     this.value = platform;
   },
 });
+
+export const createVaultDialogState = $state({
+  value: false,
+  set(_value: boolean) {
+    this.value = _value;
+  }
+});

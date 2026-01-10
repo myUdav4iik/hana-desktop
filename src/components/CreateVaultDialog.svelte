@@ -3,20 +3,24 @@
   import Button from "./ui/Button.svelte";
   import Input from "./ui/Input.svelte";
   import Dialog from "./ui/Dialog.svelte";
+  import { createVault } from "$lib/vaults";
+  import { createVaultDialogState } from "../states/misc.svelte";
 
   interface Props {
     isOpen: boolean;
     onClose: () => void;
   }
 
-  let { isOpen, onClose }: Props = $props();
-
   let vaultName = $state("");
   let password = $state("");
   let confirmPassword = $state("");
-  let storageType = $state<"cloud" | "local" | "self-hosted">("cloud");
+  let storageType = $state<"Cloud" | "Local" | "SyncServer">("Cloud");
   let isSubmitting = $state(false);
   let error = $state<string | null>(null);
+
+  function onClose() {
+    createVaultDialogState.set(false);
+  }
 
   async function handleSubmit() {
     if (!vaultName.trim() || !password.trim() || isSubmitting) return;
@@ -35,8 +39,8 @@
       isSubmitting = true;
       error = null;
 
-      // Mock creation
-      console.log("Create vault", { vaultName, storageType });
+      console.log('create vault')
+      await createVault(vaultName.trim(), password, storageType);
       
       // Reset form and close
       vaultName = "";
@@ -45,6 +49,7 @@
       onClose();
     } catch (err) {
       error = err instanceof Error ? err.message : "Failed to create vault";
+      console.log(err);
     } finally {
       isSubmitting = false;
     }
@@ -80,7 +85,7 @@
 
   // Reset form when dialog opens
   $effect(() => {
-    if (isOpen) {
+    if (createVaultDialogState.value) {
       vaultName = "";
       password = "";
       confirmPassword = "";
@@ -90,12 +95,11 @@
   });
 </script>
 
-{#if isOpen}
-  <Dialog bind:open={isOpen} title="Create Vault" onclose={onClose}>
-    <div class="space-y-4">
-      <p class="text-sm text-muted-foreground -mt-2 mb-4">
-        Store your SSH credentials securely
-      </p>
+<Dialog bind:open={createVaultDialogState.value} title="Create Vault" onclose={onClose}>
+  <div class="space-y-4">
+    <p class="text-sm text-muted-foreground -mt-2 mb-4">
+      Store your SSH credentials securely
+    </p>
 
       {#if error}
         <div class="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
@@ -127,14 +131,14 @@
           disabled={isSubmitting}
           class="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         >
-          <option value="cloud">Cloud (Auto-sync)</option>
-          <option value="local">Local File</option>
-          <option value="self-hosted">Self-hosted (Coming soon)</option>
+          <option value="Cloud">Cloud (Auto-sync)</option>
+          <option value="Local">Local File</option>
+          <option value="SyncServer">Self-hosted (Coming soon)</option>
         </select>
         <p class="text-xs text-muted-foreground">
-          {#if storageType === "cloud"}
+          {#if storageType === "Cloud"}
             Vault will be synced automatically with your Hana account
-          {:else if storageType === "local"}
+          {:else if storageType === "Local"}
             Vault will be stored as a local encrypted file
           {:else}
             Connect to your own sync server (not yet available)
@@ -188,7 +192,7 @@
           <Button
             variant="primary"
             onclick={handleSubmit}
-            disabled={isSubmitting || !vaultName.trim() || !password.trim() || !confirmPassword.trim() || storageType === "self-hosted"}
+            disabled={isSubmitting || !vaultName.trim() || !password.trim() || !confirmPassword.trim() || storageType === "SyncServer"}
           >
             {isSubmitting ? "Creating..." : "Create Vault"}
           </Button>
@@ -208,7 +212,6 @@
       </div>
     {/snippet}
   </Dialog>
-{/if}
 
 <style>
 </style>

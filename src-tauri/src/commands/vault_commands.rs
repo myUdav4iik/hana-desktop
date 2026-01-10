@@ -29,9 +29,9 @@ pub async fn list_vaults(app_handle: tauri::AppHandle, vault_manager: State<'_, 
 
 #[tauri::command]
 pub async fn select_vault(
+    vault_manager: State<'_, VaultManagerState>,
     vault_id: usize,
     password: Option<String>,
-    vault_manager: State<'_, VaultManagerState>
 ) -> Result<(), String> {
     let mut manager = vault_manager.inner().lock().await;
     
@@ -56,11 +56,11 @@ pub async fn select_vault(
 #[tauri::command]
 pub async fn create_vault(
     app_handle: tauri::AppHandle,
+    vault_manager: State<'_, VaultManagerState>,
     name: String,
     vault_type: VaultType,
     password: String,
     config: Option<Value>,
-    vault_manager: State<'_, VaultManagerState>,
 ) -> Result<(), String> {
     let mut manager = vault_manager.inner().lock().await;
     manager

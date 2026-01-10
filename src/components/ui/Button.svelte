@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { cn } from '$lib/utils';
+  import { Button } from "bits-ui";
+  import { cn } from "$lib/utils";
+
+  type Variant = "primary" | "secondary" | "ghost";
 
   const variants = {
     primary: "bg-primary text-primary-foreground hover:bg-primary/80 border border-primary",
@@ -8,20 +11,34 @@
   };
 
   let {
-    children,
-    onclick = (event: MouseEvent ) => {},
+    ref = $bindable(null),
+    class: className,
     variant = "primary",
+    href = undefined,
     disabled = false,
-    class: className = "",
+    children,
+    ...rest
   }: {
-    children: any;
-    onclick?: (event: MouseEvent) => void;
-    variant?: keyof typeof variants;
-    disabled?: boolean;
+    ref?: HTMLButtonElement | HTMLAnchorElement | null;
     class?: string;
+    variant?: Variant;
+    href?: string;
+    disabled?: boolean;
+    children?: import("svelte").Snippet;
+    [key: string]: any;
   } = $props();
 </script>
 
-<button class={cn("py-1 px-4 rounded-xl transition-colors cursor-pointer text-sm", variants[variant], className)} onclick={onclick} disabled={disabled}>
-  {@render children()}
-</button>
+<Button.Root
+  bind:ref
+  {href}
+  {disabled}
+  class={cn(
+    "py-1 px-4 rounded-xl transition-colors cursor-pointer text-sm inline-flex items-center justify-center font-medium",
+    variants[variant],
+    className
+  )}
+  {...rest}
+>
+  {@render children?.()}
+</Button.Root>

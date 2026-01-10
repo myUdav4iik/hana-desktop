@@ -102,10 +102,11 @@ impl VaultManager {
                     .and_then(|v| v.as_str())
                     .ok_or("Path is required for local vault creation".to_string())?;
 
-                let path = std::path::PathBuf::from(path_str);
+                let path = std::path::PathBuf::from(path_str).join(format!("{}.hev", name));
+                
 
                 Box::new(
-                    super::storage::local::create_vault(&app_handle, name, password.clone(), path)
+                    super::storage::local::create_vault(&app_handle, password.clone(), path)
                         .map_err(|e| e.to_string())?,
                 )
             }

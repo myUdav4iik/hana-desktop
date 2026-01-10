@@ -1,8 +1,8 @@
 <script lang="ts">
   import { Database, Cloud, HardDrive, Plus, RefreshCw, Trash2, AlertCircle } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
-  import CreateVaultDialog from "./CreateVaultDialog.svelte";
   import VaultConflictDialog from "./VaultConflictDialog.svelte";
+  import { createVaultDialogState } from "../states/misc.svelte";
 
   // Mock types for UI only
   interface VaultState {
@@ -14,7 +14,6 @@
     isDirty?: boolean;
   }
 
-  let showCreateDialog = $state(false);
   let conflictVault = $state<VaultState | null>(null);
   let isSyncing = $state(false);
   
@@ -126,7 +125,7 @@
       </Button>
       <Button
         variant="primary"
-        onclick={() => showCreateDialog = true}
+        onclick={() => createVaultDialogState.set(true)}
         class="flex items-center gap-2"
       >
         <Plus size={16} />
@@ -158,7 +157,7 @@
       </p>
       <Button
         variant="primary"
-        onclick={() => showCreateDialog = true}
+        onclick={() => createVaultDialogState.set(true)}
         class="flex items-center gap-2"
       >
         <Plus size={16} />
@@ -259,10 +258,6 @@
 </div>
 
 <!-- Dialogs -->
-<CreateVaultDialog
-  isOpen={showCreateDialog}
-  onClose={() => showCreateDialog = false}
-/>
 
 {#if conflictVault}
   <VaultConflictDialog
