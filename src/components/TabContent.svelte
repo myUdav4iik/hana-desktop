@@ -4,6 +4,7 @@
   import { animation } from "../states/tabs.svelte";
   import type { Tab } from "../types/tab";
   import TerminalTab from "./TerminalTab.svelte";
+  import { blur } from "svelte/transition";
 
   interface Props {
     tabs: Tab[];
@@ -95,7 +96,7 @@
         // For simplicity, we use the same animation, GSAP handles partial updates well.
         gsap.to(containerElement, {
           x: currentTranslateX,
-          duration: 0.3,
+          duration: 0.33,
           ease: "elastic.out(0.6, 0.9)",
           // Don't overwrite scale animations, only x
           overwrite: false,
@@ -118,7 +119,7 @@
     style="transform-origin: {transformOrigin} center;"
   >
     {#each tabs as tab}
-      <div class="w-full h-full flex-shrink-0 relative rounded-xl overflow-hidden bg-background" inert={tab.id !== activeTabId}>
+      <div out:blur class="w-full h-full flex-shrink-0 relative rounded-xl overflow-hidden bg-background" inert={tab.id !== activeTabId}>
         {#if tab.id === "home"}
           <!-- Welcome tab content (from +page.svelte) -->
           {@render children()}
