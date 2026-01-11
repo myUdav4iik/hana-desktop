@@ -22,6 +22,14 @@ export const activeVaultIdState = $state({
   },
 });
 
+// Track if we're initializing (checking for last vault to restore)
+export const vaultInitializingState = $state({
+  value: true,
+  set(initializing: boolean) {
+    this.value = initializing;
+  },
+});
+
 // Vault unlock dialog state
 export const vaultUnlockDialogState = $state({
   vault: null as VaultMetadata | null,

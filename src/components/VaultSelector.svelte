@@ -11,13 +11,15 @@
   } from "@lucide/svelte";
   import type { VaultMetadata } from "$lib/vaults";
   import { listVaults, selectVault, checkVaultPasswordExists, getHosts, getCredentials } from "$lib/vaults";
-  import { activeVaultIdState, vaultsState, vaultUnlockDialogState, hostsState, credentialsState } from "../states/vaults.svelte";
+  import { activeVaultIdState, vaultsState, vaultUnlockDialogState, hostsState, credentialsState, vaultInitializingState } from "../states/vaults.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
+  import { setPreference, getPreference } from "$lib/misc";
   import { onMount } from "svelte";
 
   let isOpen = $state(false);
   let dropdownRef: HTMLDivElement;
   let isLoading = $state(false);
+  let isSwitchingVault = $state(false);
 
   function getActiveVault(): VaultMetadata | undefined {
     if (activeVaultIdState.value === null) return undefined;
@@ -52,11 +54,22 @@
       if (unlockedVault) {
         activeVaultIdState.set(unlockedVault.id);
         await loadVaultData();
+      } else if (vaults.length > 0) {
+        // Try to restore the last selected vault
+        const lastVaultId = await getPreference("lastSelectedVaultId") as number | undefined;
+        if (lastVaultId !== undefined) {
+          const lastVault = vaults.find(v => v.id === lastVaultId);
+          if (lastVault) {
+            // Attempt to auto-unlock with stored keyring password
+            await handleVaultClick(lastVault);
+          }
+        }
       }
     } catch (err) {
       console.error("Failed to load vaults:", err);
     } finally {
       isLoading = false;
+      vaultInitializingState.set(false);
     }
   }
 
@@ -101,10 +114,21 @@
   async function handleVaultClick(vault: VaultMetadata) {
     isOpen = false;
     
+    // Prevent concurrent vault switches
+    if (isSwitchingVault) return;
+    
     if (vault.id === activeVaultIdState.value && vault.isUnlocked) {
       // Already selected and unlocked
       return;
     }
+
+    isSwitchingVault = true;
+
+    // Clear current hosts and show loading state immediately
+    hostsState.clear();
+    hostsState.setLoading(true);
+    credentialsState.clear();
+    credentialsState.setLoading(true);
 
     // Try to unlock with keyring password first
     try {
@@ -115,19 +139,28 @@
         await selectVault(vault.id);
         activeVaultIdState.set(vault.id);
         
+        // Save as last selected vault
+        await setPreference("lastSelectedVaultId", vault.id);
+        
         // Refresh vault list to update unlock status
         const vaults = await listVaults();
         vaultsState.set(vaults);
         
         await loadVaultData();
       } else {
-        // Need to prompt for password
+        // Need to prompt for password - clear loading since user needs to interact
+        hostsState.setLoading(false);
+        credentialsState.setLoading(false);
         vaultUnlockDialogState.open(vault);
       }
     } catch (err) {
       // Password from keyring didn't work, ask user
       console.error("Auto-unlock failed:", err);
+      hostsState.setLoading(false);
+      credentialsState.setLoading(false);
       vaultUnlockDialogState.open(vault);
+    } finally {
+      isSwitchingVault = false;
     }
   }
 
@@ -158,11 +191,11 @@
 
 <div class="relative flex items-center" bind:this={dropdownRef}>
   <button
-    class="flex items-center gap-1.5 px-2 py-1 h-7 bg-transparent border border-border rounded-md text-white text-[11px] font-medium cursor-pointer transition-all duration-200 min-w-[90px] max-w-[130px] hover:bg-white/5 hover:border-border"
+    class="flex items-center gap-1.5 px-2 py-1 h-7 bg-transparent border border-border rounded-md text-white text-[11px] font-medium cursor-pointer transition-all duration-200 min-w-[90px] max-w-[130px] hover:bg-white/5 hover:border-border disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
     onclick={toggleDropdown}
     aria-label="Select workspace"
     aria-expanded={isOpen}
-    disabled={isLoading}
+    disabled={isLoading || isSwitchingVault}
   >
     {#if getActiveVault()?.isUnlocked}
       <Unlock size={10} class="shrink-0 text-green-400" />

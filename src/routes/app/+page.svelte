@@ -2,10 +2,11 @@
   import Input from "../../components/ui/Input.svelte";
   import { parseSSHConnectionString } from "../../lib/ssh-service";
   import { getContext } from "svelte";
-  import { Server, Plus, Lock, RefreshCw } from "@lucide/svelte";
+  import { fade } from "svelte/transition";
+  import { Server, Plus, Lock, RefreshCw, Loader2 } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import { createVaultDialogState } from "../../states/misc.svelte";
-  import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState } from "../../states/vaults.svelte";
+  import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState, vaultInitializingState } from "../../states/vaults.svelte";
   import type { Host } from "$lib/vaults";
 
   // Get the parent layout context for creating new tabs
@@ -85,6 +86,30 @@
       vaultUnlockDialogState.open(vault);
     }
   }
+
+  // Fun loading messages
+  const loadingMessages = [
+    "Fetching your hosts...",
+    "Warming up the servers...",
+    "Unlocking your vault...",
+    "Untangling the network cables...",
+    "Dusting off the SSH keys...",
+    "Almost there...",
+    "zzz... Just kidding, loading your hosts!",
+  ];
+
+  function getRandomLoadingMessage(): string {
+    return loadingMessages[Math.floor(Math.random() * loadingMessages.length)];
+  }
+
+  let currentLoadingMessage = $state(getRandomLoadingMessage());
+  
+  // Update loading message when loading state changes
+  $effect(() => {
+    if (hostsState.isLoading) {
+      currentLoadingMessage = getRandomLoadingMessage();
+    }
+  });
 </script>
 
 <div class="relative h-full p-4">
@@ -95,7 +120,13 @@
     onkeydown={handleKeyDown}
   />
   
-  {#if !getActiveVault()}
+  {#if vaultInitializingState.value || hostsState.isLoading}
+    <!-- Loading (shown during startup initialization or vault switch) -->
+    <div class="absolute inset-0 flex flex-col items-center justify-center" in:fade={{ duration: 150 }} out:fade={{ duration: 100 }}>
+      <Loader2 size={32} class="animate-spin text-primary mb-3" />
+      <p class="text-sm text-muted-foreground">{currentLoadingMessage}</p>
+    </div>
+  {:else if !getActiveVault()}
     <!-- No vault selected -->
     <div class="flex flex-col items-center justify-center h-64 text-center">
       <Lock size={48} class="text-muted-foreground mb-4" />
@@ -129,18 +160,13 @@
         Unlock Vault
       </Button>
     </div>
-  {:else if hostsState.isLoading}
-    <!-- Loading -->
-    <div class="flex items-center justify-center h-64">
-      <RefreshCw size={24} class="animate-spin text-muted-foreground" />
-    </div>
   {:else if hostsState.error}
     <!-- Error -->
     <div class="flex flex-col items-center justify-center h-64 text-center">
       <p class="text-red-400 mb-4">{hostsState.error}</p>
     </div>
   {:else}
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" in:fade={{ duration: 150, delay: 50 }}>
       {#each filteredHosts() as host (host.id)}
         <button
           class="p-4 rounded-lg border border-border bg-background/50 hover:bg-background/80 transition-colors text-left group"
