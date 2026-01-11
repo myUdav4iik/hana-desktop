@@ -141,13 +141,13 @@ pub async fn select_vault(
     save_password: Option<bool>,
 ) -> Result<(), String> {
     let mut manager = vault_manager.inner().lock().await;
-    
+
     if vault_id >= manager.get_cached_vaults().len() {
         return Err("Invalid vault ID".to_string());
     }
 
     let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
-    
+
     // Try to get password from keyring first
     let pass_to_use = if let Some(provided_password) = password.clone() {
         provided_password
@@ -158,7 +158,7 @@ pub async fn select_vault(
     match manager.unlock_vault(vault_id, &pass_to_use) {
         Ok(_) => {
             // Save password to keyring if requested
-            if save_password.unwrap_or(false) {
+            if save_password.unwrap_or(false) && password.is_some() {
                 let _ = TokenStorage::store_vault_password(&uid, &pass_to_use);
             }
             Ok(())
