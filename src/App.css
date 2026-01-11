@@ -1,175 +1,171 @@
 /* JetBrains Mono font faces */
+
 @font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Light.ttf') format('truetype');
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Medium.ttf') format('truetype');
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-SemiBold.ttf') format('truetype');
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Bold.ttf') format('truetype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrains_Mono/JetBrainsMono-VariableFont_wght.ttf') format('truetype');
-  font-weight: 100 800;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Light.ttf') format('truetype');
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
 }
 
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Medium.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-SemiBold.ttf') format('truetype');
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/static/JetBrainsMono-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/JetBrains_Mono/JetBrainsMono-VariableFont_wght.ttf') format('truetype');
+    font-weight: 100 800;
+    font-style: normal;
+    font-display: swap;
+}
+
+
 /* Public Sans font faces */
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/static/PublicSans-Light.ttf') format('truetype');
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/static/PublicSans-Light.ttf') format('truetype');
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/static/PublicSans-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/static/PublicSans-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/static/PublicSans-Medium.ttf') format('truetype');
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/static/PublicSans-Medium.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/static/PublicSans-SemiBold.ttf') format('truetype');
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/static/PublicSans-SemiBold.ttf') format('truetype');
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/static/PublicSans-Bold.ttf') format('truetype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/static/PublicSans-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/PublicSans-VariableFont_wght.ttf') format('truetype');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/PublicSans-VariableFont_wght.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
 }
+
 @font-face {
-  font-family: 'Public Sans';
-  src: url('/fonts/Public_Sans/PublicSans-Italic-VariableFont_wght.ttf') format('truetype');
-  font-weight: 100 900;
-  font-style: italic;
-  font-display: swap;
+    font-family: 'Public Sans';
+    src: url('/fonts/Public_Sans/PublicSans-Italic-VariableFont_wght.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: italic;
+    font-display: swap;
 }
 
 @import "tailwindcss";
 @import "tw-animate-css";
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-titlebar-background: var(--titlebar-background);
-
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-
-  --color-tab: var(--tab);
-  --color-tab-foreground: var(--tab-foreground);
-  --color-tab-accent: var(--tab-accent);
-  --color-tab-accent-foreground: var(--tab-accent-foreground);
-
-  --color-ring: var(--ring);
-
-  --color-border: var(--border);
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-titlebar-background: var(--titlebar-background);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-tab: var(--tab);
+    --color-tab-foreground: var(--tab-foreground);
+    --color-tab-accent: var(--tab-accent);
+    --color-tab-accent-foreground: var(--tab-accent-foreground);
+    --color-ring: var(--ring);
+    --color-border: var(--border);
 }
 
 :root {
-  --background: #1f1f1f;
-  --foreground: white;
-  --titlebar-background: #0e0e0e;
-
-  --primary: #ffffff;
-  --primary-foreground: #000000;
-
-  --secondary: #4a4a4a;
-  --secondary-foreground: #ffffff;
-
-  --muted: #313131;
-  --muted-foreground: #b0b0b0;
-
-  --tab: transparent;
-  --tab-foreground: white;
-
-  --tab-accent: #333333;
-  --tab-accent-foreground: white;
-
-  --ring: var(--secondary);
-
-  --border: oklch(1 0 0 / 0.2);
+    --background: #1f1f1f;
+    --foreground: white;
+    --titlebar-background: #0e0e0e;
+    --primary: #ffffff;
+    --primary-foreground: #000000;
+    --secondary: #4a4a4a;
+    --secondary-foreground: #ffffff;
+    --muted: #313131;
+    --muted-foreground: #b0b0b0;
+    --tab: transparent;
+    --tab-foreground: white;
+    --tab-accent: #333333;
+    --tab-accent-foreground: white;
+    --ring: var(--secondary);
+    --border: oklch(1 0 0 / 0.2);
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
+    * {
+        @apply border-border outline-ring/50;
+    }
+    body {
+        @apply bg-background text-foreground;
+    }
 }
 
 body {
-  @apply select-none bg-titlebar-background text-foreground;
-  font-family: 'Public Sans', 'PublicSans', 'system-ui', sans-serif;
+    @apply select-none bg-titlebar-background text-foreground;
+    font-family: 'Public Sans', 'PublicSans', 'system-ui', sans-serif;
 }
 
 .xterm-helper-textarea {
-  outline: none !important;
-  -webkit-appearance: none;
-  -webkit-tap-highlight-color: transparent;
-  caret-color: transparent !important;
+    outline: none !important;
+    -webkit-appearance: none;
+    -webkit-tap-highlight-color: transparent;
+    caret-color: transparent !important;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
-  display: none;
-}
-
-.xterm-viewport::-webkit-scrollbar {
-  display: none;
+    display: none;
 }

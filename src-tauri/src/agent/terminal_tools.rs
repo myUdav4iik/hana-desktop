@@ -367,19 +367,23 @@ impl Tool for RequestUserInputTool {
                 // Don't log the actual value for security
                 println!("[Tool] request_user_input: received user input, sending to terminal");
                 
+                // Clear the buffer before sending to avoid confusion with stale output
+                self.state.clear_buffer(terminal_id).await;
+                
                 // Send the input directly to the terminal with newline
                 let input_with_newline = format!("{}\n", value);
                 let executor = self.executor.clone();
                 executor(terminal_id.clone(), input_with_newline).await
                     .map_err(|e| ToolError::ExecutionFailed(format!("Failed to send input: {}", e)))?;
 
-                // Wait for output
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                // Wait longer for password prompts as they often have processing time
+                let wait_time = if is_password { 1500 } else { 500 };
+                tokio::time::sleep(Duration::from_millis(wait_time)).await;
                 let output = self.state.get_optimized_output(terminal_id, 20).await;
                 
                 if is_password {
                     // Don't reveal anything about the password
-                    Ok("Password entered.".to_string())
+                    Ok("Password entered successfully. Waiting for authentication...".to_string())
                 } else {
                     if output.is_empty() {
                         Ok("Input sent successfully.".to_string())

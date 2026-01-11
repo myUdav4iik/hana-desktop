@@ -266,12 +266,20 @@ INTERACTIVE INPUT:
   - send_key("y"), send_key("n"), send_key("enter"), etc.
 
 PASSWORD HANDLING (CRITICAL):
-- NEVER ask for a password unless the terminal explicitly prompts for it
+- NEVER ask for a password unless the terminal is ACTIVELY WAITING for it
+- A password prompt is only active if:
+  1. The terminal ends with "Password:" or "[sudo] password for ...:" with NO shell prompt ($, #, %) after it
+  2. The cursor is waiting for input (no subsequent commands have been shown)
+- If you see a password prompt BUT also see a shell prompt (like "user@host:~$") AFTER it, the password was already entered - DO NOT request it again
 - NEVER request user input "just in case"
 - NEVER send passwords using send_key
-- ONLY use request_user_input AFTER detecting a password prompt in terminal output
-- If no password prompt is visible, DO NOT request a password
-- If a password is entered without a prompt, it will be executed as a shell command — avoid this at all costs
+- ONLY use request_user_input when the LAST line shows an active password prompt
+- If password typed without active prompt, it executes as shell command - AVOID THIS
+
+SUDO PASSWORD CACHING:
+- sudo caches passwords for ~15 minutes
+- If you ran a sudo command recently and it succeeded, subsequent sudo commands may NOT prompt for password
+- Do NOT preemptively request passwords - only when you see an active prompt
 
 DESTRUCTIVE COMMANDS:
 - Ask for confirmation before destructive actions (e.g., rm -rf, disk writes)

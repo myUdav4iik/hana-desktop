@@ -399,7 +399,7 @@
     </div>
   {:else if tab.internalState?.currentView === "terminal"}
     <!-- Terminal view -->
-    <div class="h-full flex flex-col bg-[#1f1f1f] relative overflow-hidden">
+    <div class="absolute inset-0 flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
       <div 
         class="absolute top-3 left-1/2 -translate-x-1/2 z-50 transition-all duration-300"
@@ -416,7 +416,7 @@
       </div>
       
       <!-- Terminal content with padding -->
-      <div bind:this={terminalElement} class="flex-1 overflow-hidden p-3"></div>
+      <div bind:this={terminalElement} class="flex-1 min-h-0 p-3 terminal-container"></div>
       
       <!-- AI execution glow overlay (on top) -->
       <div 
@@ -428,3 +428,25 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .terminal-container :global(.xterm) {
+    height: 100%;
+  }
+  .terminal-container :global(.xterm-viewport) {
+    overflow-y: auto !important;
+  }
+  .terminal-container :global(.xterm-viewport::-webkit-scrollbar) {
+    width: 8px;
+  }
+  .terminal-container :global(.xterm-viewport::-webkit-scrollbar-track) {
+    background: transparent;
+  }
+  .terminal-container :global(.xterm-viewport::-webkit-scrollbar-thumb) {
+    background: hsl(0 0% 40% / 0.5);
+    border-radius: 4px;
+  }
+  .terminal-container :global(.xterm-viewport::-webkit-scrollbar-thumb:hover) {
+    background: hsl(0 0% 50% / 0.6);
+  }
+</style>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square } from "@lucide/svelte";
+	import { fade } from "svelte/transition";
 	import Button from "../ui/Button.svelte";
 	import Input from "../ui/Input.svelte";
 	import Logo from "../ui/Logo.svelte";
@@ -899,15 +900,15 @@
 			{/if}
 		</div>
 		{#if !aiAvailability?.available}
-			<p class="text-[10px] text-amber-400 mt-2 text-center">
+			<p class="text-[10px] text-amber-400 mt-2 text-center" transition:fade={{ duration: 150 }}>
 				Sign in to your Hana account to use AI features
 			</p>
 		{:else if connectedTerminals.length === 0}
-			<p class="text-[10px] text-muted-foreground mt-2 text-center">
+			<p class="text-[10px] text-muted-foreground mt-2 text-center" transition:fade={{ duration: 150 }}>
 				Connect to a server to enable AI assistance
 			</p>
 		{:else if !isConnected}
-			<p class="text-[10px] text-muted-foreground mt-2 text-center">
+			<p class="text-[10px] text-muted-foreground mt-2 text-center" transition:fade={{ duration: 150 }}>
 				Select a terminal from the dropdown above
 			</p>
 		{/if}
@@ -917,39 +918,45 @@
 <!-- User Input Modal -->
 {#if showInputModal}
 	<Dialog open={showInputModal} onclose={handleInputModalCancel}>
-		<div class="p-6 max-w-md w-full">
+		<div class="p-5 max-w-sm w-full">
+			<!-- Header with icon -->
 			<div class="flex items-center gap-3 mb-4">
-				{#if inputModalIsPassword}
-					<div class="size-10 rounded-full bg-amber-500/10 flex items-center justify-center">
+				<div class="size-10 rounded-lg {inputModalIsPassword ? 'bg-amber-500/10' : 'bg-primary/10'} flex items-center justify-center">
+					{#if inputModalIsPassword}
 						<Lock class="size-5 text-amber-500" />
-					</div>
-				{:else}
-					<div class="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+					{:else}
 						<Terminal class="size-5 text-primary" />
-					</div>
-				{/if}
-				<div>
-					<h3 class="font-semibold text-foreground">Input Required</h3>
-					<p class="text-sm text-muted-foreground">The AI agent needs your input</p>
+					{/if}
+				</div>
+				<div class="flex-1 min-w-0">
+					<p class="text-sm font-medium text-foreground truncate">{inputModalPrompt}</p>
+					<p class="text-xs text-muted-foreground">
+						{inputModalIsPassword ? "Password required" : "Input required"}
+					</p>
 				</div>
 			</div>
 			
-			<p class="text-sm text-foreground mb-4">{inputModalPrompt}</p>
-			
+			<!-- Input field -->
 			<Input
 				type={inputModalIsPassword ? "password" : "text"}
 				bind:value={inputModalValue}
 				placeholder={inputModalIsPassword ? "Enter password..." : "Enter value..."}
 				class="mb-4"
-				onkeydown={(e: KeyboardEvent) => e.key === "Enter" && handleInputModalSubmit()}
+				onkeydown={(e: KeyboardEvent) => e.key === "Enter" && inputModalValue && handleInputModalSubmit()}
 				autofocus
 			/>
 			
+			<!-- Buttons -->
 			<div class="flex gap-2 justify-end">
-				<Button variant="secondary" onclick={handleInputModalCancel}>
+				<Button variant="secondary" size="sm" onclick={handleInputModalCancel}>
 					Cancel
 				</Button>
-				<Button variant="primary" onclick={handleInputModalSubmit} disabled={!inputModalValue}>
+				<Button 
+					variant="primary" 
+					size="sm"
+					onclick={handleInputModalSubmit} 
+					disabled={!inputModalValue}
+				>
 					Submit
 				</Button>
 			</div>
