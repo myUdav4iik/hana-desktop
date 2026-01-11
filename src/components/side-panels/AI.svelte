@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square } from "@lucide/svelte";
+	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square, ExternalLink, Globe } from "@lucide/svelte";
 	import { fade } from "svelte/transition";
 	import Button from "../ui/Button.svelte";
 	import Input from "../ui/Input.svelte";
@@ -13,6 +13,7 @@
 	import { marked } from "marked";
 	import katex from "katex";
 	import { checkAIAvailable, type AIAvailability } from "../../lib/agent-service";
+	import { openURL } from "../../lib/misc";
 
 	// Configure marked for safe rendering with KaTeX math support
 	marked.setOptions({
@@ -69,7 +70,93 @@
 	function renderMarkdown(content: string): string {
 		// First render math, then markdown
 		const withMath = renderMath(content);
-		return marked.parse(withMath) as string;
+		
+		// Remove any brackets around URLs before markdown parsing (AI sometimes uses【】or other brackets)
+		const cleanedContent = withMath
+			.replace(/【(https?:\/\/[^】]+)】/g, ' $1 ')  // Japanese brackets
+			.replace(/\[(https?:\/\/[^\]]+)\]/g, ' $1 ');  // Square brackets (not markdown links)
+		
+		let html = marked.parse(cleanedContent) as string;
+		
+		// Convert anchor tags that contain http URLs to citation buttons
+		// This handles URLs that marked auto-linked
+		html = html.replace(
+			/<a\s+href="(https?:\/\/[^"]+)"[^>]*>([^<]*)<\/a>/gi,
+			(match, url, text) => {
+				// Skip if this is inside an already-converted button (safety check)
+				if (match.includes('citation-link')) return match;
+				const cleanUrl = url.replace(/[.,;:!?)]+$/, '');
+				const domain = getDomainFromUrl(cleanUrl);
+				return createCitationButton(cleanUrl, domain);
+			}
+		);
+		
+		// Convert standalone URLs that aren't already in HTML tags
+		// Use negative lookbehind to avoid URLs in attributes (after = or ")
+		html = html.replace(
+			/(?<![="'])\b(https?:\/\/[^\s<>"'\)\]]+)/g,
+			(match, url) => {
+				// Skip if already processed (contains citation-link)
+				if (html.includes(`data-url="${url}"`)) return match;
+				const cleanUrl = url.replace(/[.,;:!?)]+$/, '');
+				const trailingPunct = url.slice(cleanUrl.length);
+				const domain = getDomainFromUrl(cleanUrl);
+				return createCitationButton(cleanUrl, domain) + trailingPunct;
+			}
+		);
+		
+		return html;
+	}
+	
+	// Helper to create citation button HTML
+	function createCitationButton(url: string, domain: string): string {
+		const safeUrl = url.replace(/'/g, '%27').replace(/"/g, '%22');
+		return `<button class="citation-link" data-url="${safeUrl}" onclick="event.preventDefault();window.dispatchEvent(new CustomEvent('open-external-link', {detail: '${safeUrl}'}))"><span class="citation-domain">${domain}</span><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="citation-icon"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></button>`;
+	}
+
+	// Listen for external link clicks from rendered markdown
+	onMount(() => {
+		const handleExternalLink = (e: CustomEvent<string>) => {
+			handleExternalLinkClick(e.detail);
+		};
+		window.addEventListener('open-external-link', handleExternalLink as EventListener);
+		return () => {
+			window.removeEventListener('open-external-link', handleExternalLink as EventListener);
+		};
+	});
+
+	// Extract domain from URL for display
+	function getDomainFromUrl(url: string): string {
+		try {
+			const parsed = new URL(url);
+			return parsed.hostname.replace(/^www\./, '');
+		} catch {
+			return url;
+		}
+	}
+
+	// Handle external link clicks - show confirmation before opening
+	function handleExternalLinkClick(url: string) {
+		pendingExternalUrl = url;
+		pendingExternalDomain = getDomainFromUrl(url);
+		showExternalLinkDialog = true;
+	}
+
+	// Confirm and open external link
+	async function confirmOpenExternalLink() {
+		if (pendingExternalUrl) {
+			await openURL(pendingExternalUrl);
+		}
+		showExternalLinkDialog = false;
+		pendingExternalUrl = null;
+		pendingExternalDomain = null;
+	}
+
+	// Cancel external link opening
+	function cancelExternalLink() {
+		showExternalLinkDialog = false;
+		pendingExternalUrl = null;
+		pendingExternalDomain = null;
 	}
 
 	// AI availability state
@@ -165,7 +252,7 @@
 	let isConnected = $state(false);
 	let sessionActive = $state(false);
 	let currentStreamingContent = $state("");
-	let agentStatus = $state<"thinking" | "executing" | "reading" | "waiting" | "input" | null>(null);
+	let agentStatus = $state<"thinking" | "executing" | "reading" | "waiting" | "input" | "searching" | null>(null);
 	
 	// Debounced status - only updates after status is stable for a short time
 	// This prevents animation flickering on quick status changes (e.g., executing → thinking → executing)
@@ -178,6 +265,7 @@
 		if (status === "executing" || status === "reading") return "Executing commands";
 		if (status === "waiting") return "Waiting";
 		if (status === "input") return "Waiting for input";
+		if (status === "searching") return "Searching the web";
 		return "Thinking";
 	}
 	
@@ -216,6 +304,11 @@
 	let inputModalValue = $state("");
 	let inputModalIsPassword = $state(false);
 	let inputModalRequestId = $state<string | null>(null);
+
+	// External link confirmation dialog
+	let showExternalLinkDialog = $state(false);
+	let pendingExternalUrl = $state<string | null>(null);
+	let pendingExternalDomain = $state<string | null>(null);
 
 	// Stop/cancel state - when true, ignore incoming events
 	let isStopping = $state(false);
@@ -406,6 +499,8 @@
 				const toolName = event.tool_name || "";
 				if (toolName === "render_ui") {
 					// render_ui doesn't change status - it's quick
+				} else if (toolName.includes("web_search")) {
+					agentStatus = "searching";
 				} else if (toolName.includes("execute") || toolName.includes("send_key")) {
 					agentStatus = "executing";
 				} else if (toolName.includes("read") || toolName.includes("list")) {
@@ -964,6 +1059,53 @@
 	</Dialog>
 {/if}
 
+<!-- External Link Confirmation Dialog -->
+{#if showExternalLinkDialog}
+	<Dialog open={showExternalLinkDialog} onclose={cancelExternalLink}>
+		<div class="p-5 max-w-sm w-full">
+			<!-- Header with icon -->
+			<div class="flex items-center gap-3 mb-4">
+				<div class="size-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
+					<Globe class="size-5 text-blue-400" />
+				</div>
+				<div class="flex-1 min-w-0">
+					<p class="text-sm font-medium text-foreground">Open External Link</p>
+					<p class="text-xs text-muted-foreground">
+						This will open in your browser
+					</p>
+				</div>
+			</div>
+			
+			<!-- URL preview -->
+			<div class="bg-secondary/50 rounded-lg p-3 mb-4 border border-border/50">
+				<p class="text-xs text-muted-foreground mb-1">You are about to visit:</p>
+				<p class="text-sm text-foreground font-medium break-all">{pendingExternalDomain}</p>
+				<p class="text-xs text-muted-foreground mt-1 break-all opacity-60">{pendingExternalUrl}</p>
+			</div>
+			
+			<!-- Warning -->
+			<p class="text-xs text-amber-400 mb-4 flex items-center gap-2">
+				<ExternalLink class="size-3 shrink-0" />
+				This link will open in your default web browser
+			</p>
+			
+			<!-- Buttons -->
+			<div class="flex gap-2 justify-end">
+				<Button variant="secondary" size="sm" onclick={cancelExternalLink}>
+					Cancel
+				</Button>
+				<Button 
+					variant="primary" 
+					size="sm"
+					onclick={confirmOpenExternalLink}
+				>
+					Open Link
+				</Button>
+			</div>
+		</div>
+	</Dialog>
+{/if}
+
 <style>
 	/* Custom scrollbar for main chat container */
 	.chat-scrollbar::-webkit-scrollbar {
@@ -1108,5 +1250,45 @@
 	}
 	:global(.prose .katex) {
 		color: hsl(var(--foreground));
+	}
+
+	/* Citation link styles - dark badge inline with text */
+	:global(.citation-link) {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 1px 6px;
+		background: hsl(var(--secondary));
+		border: 1px solid hsl(var(--border) / 0.5);
+		border-radius: 4px;
+		font-size: 0.7rem;
+		color: hsl(var(--muted-foreground));
+		cursor: pointer;
+		transition: all 0.15s ease;
+		text-decoration: none;
+		font-family: inherit;
+		line-height: 1.3;
+		vertical-align: baseline;
+		margin: 0 1px;
+	}
+	:global(.citation-link:hover) {
+		background: hsl(var(--secondary) / 0.8);
+		border-color: hsl(var(--border));
+		color: hsl(var(--foreground));
+	}
+	:global(.citation-domain) {
+		max-width: 120px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	:global(.citation-icon) {
+		opacity: 0.5;
+		flex-shrink: 0;
+		width: 10px;
+		height: 10px;
+	}
+	:global(.citation-link:hover .citation-icon) {
+		opacity: 0.8;
 	}
 </style>

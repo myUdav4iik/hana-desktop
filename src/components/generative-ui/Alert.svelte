@@ -50,9 +50,11 @@
     </div>
     <div class="flex-1 min-w-0">
       {#if data.title}
-        <p class="text-sm font-medium {alertConfig.titleColor} mb-0.5">{data.title}</p>
+        <p class="text-sm font-medium {alertConfig.titleColor}" class:mb-0.5={data.message}>{data.title}</p>
       {/if}
-      <p class="text-xs text-muted-foreground">{data.message}</p>
+      {#if data.message}
+        <p class="text-xs text-muted-foreground">{data.message}</p>
+      {/if}
     </div>
   </div>
 </div>

@@ -192,6 +192,18 @@ impl ParameterSchema {
         }
     }
 
+    pub fn array(items: ParameterSchema) -> Self {
+        Self {
+            param_type: "array".to_string(),
+            description: None,
+            enum_values: None,
+            items: Some(Box::new(items)),
+            properties: None,
+            required: None,
+            default: None,
+        }
+    }
+
     pub fn object() -> Self {
         Self {
             param_type: "object".to_string(),

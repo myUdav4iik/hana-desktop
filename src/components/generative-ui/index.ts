@@ -31,8 +31,8 @@ export interface MetricData {
 
 export interface AlertData {
   type: 'info' | 'warning' | 'error' | 'success';
-  title: string;
-  message: string;
+  title?: string;
+  message?: string;
 }
 
 export interface CodeBlockData {
@@ -85,7 +85,7 @@ export function validateComponentData(data: unknown): GenerativeUIData | null {
       
       case 'alert':
         const alertData = obj.data as AlertData;
-        if (!alertData.type || !alertData.message) return null;
+        if (!alertData.type) return null;
         return { type: 'alert', data: alertData };
       
       case 'code':

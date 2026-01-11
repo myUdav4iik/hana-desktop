@@ -65,22 +65,26 @@
       const eventTerminalId = payload.terminalId;
       if (eventTerminalId && eventTerminalId !== tab.internalState?.terminalId) return;
       
-      if (eventType === "tool_call_start" && 
-          (toolName.includes("execute") || toolName.includes("send_key"))) {
-        // AI is executing a command - turn on glow immediately
+      // Tools that indicate active AI control (should glow)
+      const activeTools = ["execute", "send_key", "wait_for_pattern", "wait_seconds", "request_user_input", "web_search"];
+      const isActiveTool = activeTools.some(t => toolName.includes(t));
+      
+      if (eventType === "tool_call_start" && isActiveTool) {
+        // AI is executing or waiting - turn on glow immediately
         if (aiExecutingTimeout) {
           clearTimeout(aiExecutingTimeout);
           aiExecutingTimeout = null;
         }
         isAIExecuting = true;
-      } else if (eventType === "text_delta" || eventType === "run_complete" || eventType === "run_error") {
-        // Model is responding or run finished - turn off glow immediately
+      } else if (eventType === "run_complete" || eventType === "run_error") {
+        // Run finished - turn off glow immediately
         if (aiExecutingTimeout) {
           clearTimeout(aiExecutingTimeout);
           aiExecutingTimeout = null;
         }
         isAIExecuting = false;
       }
+      // Note: text_delta no longer turns off glow - only run completion does
     });
   });
 
@@ -145,6 +149,9 @@
 
     // Fit terminal to container
     fitAddon.fit();
+    
+    // Scroll to bottom to ensure cursor is visible
+    terminal.scrollToBottom();
 
     // Send initial resize to backend
     if (tab.internalState?.connectionId && tab.internalState?.terminalId) {
@@ -187,13 +194,28 @@
       }
     });
 
-    // Handle window resize
+    // Handle window resize with debounce for reliable fitting
+    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
     const resizeObserver = new ResizeObserver(() => {
       if (fitAddon && terminal) {
-        fitAddon.fit();
+        // Clear any pending resize
+        if (resizeTimeout) {
+          clearTimeout(resizeTimeout);
+        }
+        // Debounce the fit call to ensure container has settled
+        resizeTimeout = setTimeout(() => {
+          fitAddon!.fit();
+          // Scroll to bottom after resize to keep cursor visible
+          terminal!.scrollToBottom();
+        }, 50);
       }
     });
     resizeObserver.observe(terminalElement);
+    
+    // Also observe the parent for fullscreen changes
+    if (terminalElement.parentElement) {
+      resizeObserver.observe(terminalElement.parentElement);
+    }
   }
 
   /**
@@ -322,7 +344,7 @@
   });
 </script>
 
-<div class="h-full">
+<div class="h-full relative">
   {#if tab.internalState?.currentView === "host-list"}
     <!-- Host list view -->
     <div class="h-full flex flex-col items-center justify-center p-8">
@@ -399,7 +421,7 @@
     </div>
   {:else if tab.internalState?.currentView === "terminal"}
     <!-- Terminal view -->
-    <div class="absolute inset-0 flex flex-col bg-[#1f1f1f] overflow-hidden">
+    <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
       <div 
         class="absolute top-3 left-1/2 -translate-x-1/2 z-50 transition-all duration-300"
@@ -415,12 +437,14 @@
         </div>
       </div>
       
-      <!-- Terminal content with padding -->
-      <div bind:this={terminalElement} class="flex-1 min-h-0 p-3 terminal-container"></div>
+      <!-- Terminal content wrapper with padding, inner div for xterm -->
+      <div class="flex-1 min-h-0 p-3 flex flex-col overflow-hidden">
+        <div bind:this={terminalElement} class="flex-1 min-h-0 terminal-container"></div>
+      </div>
       
       <!-- AI execution glow overlay (on top) -->
       <div 
-        class="absolute inset-0 pointer-events-none transition-opacity duration-200 z-40"
+        class="absolute inset-0 pointer-events-none transition-opacity duration-200 z-40 rounded-xl"
         class:opacity-100={isAIExecuting}
         class:opacity-0={!isAIExecuting}
         style="box-shadow: inset 0 0 40px 8px hsl(217 91% 60% / 0.25), inset 0 0 80px 15px hsl(217 91% 60% / 0.15), inset 0 0 120px 25px hsl(217 91% 60% / 0.08);"
@@ -430,11 +454,23 @@
 </div>
 
 <style>
+  .terminal-container {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #1f1f1f;
+  }
   .terminal-container :global(.xterm) {
     height: 100%;
+    width: 100%;
+    background: #1f1f1f;
   }
   .terminal-container :global(.xterm-viewport) {
     overflow-y: auto !important;
+    background: #1f1f1f !important;
+  }
+  .terminal-container :global(.xterm-screen) {
+    background: #1f1f1f;
   }
   .terminal-container :global(.xterm-viewport::-webkit-scrollbar) {
     width: 8px;

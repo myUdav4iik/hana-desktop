@@ -30,6 +30,9 @@ pub struct TerminalToolState {
     max_buffer_lines: usize,
     /// Pending user input requests by request ID
     pending_input_requests: RwLock<HashMap<String, PendingInputRequest>>,
+    /// Tracks the buffer position when a command was started (for each terminal)
+    /// This allows wait_for_pattern to only look at NEW output
+    command_start_positions: RwLock<HashMap<String, usize>>,
 }
 
 impl Default for TerminalToolState {
@@ -38,6 +41,7 @@ impl Default for TerminalToolState {
             output_buffers: RwLock::new(HashMap::new()),
             max_buffer_lines: 1000,
             pending_input_requests: RwLock::new(HashMap::new()),
+            command_start_positions: RwLock::new(HashMap::new()),
         }
     }
 }
@@ -116,6 +120,45 @@ impl TerminalToolState {
         let mut requests = self.pending_input_requests.write().await;
         requests.remove(request_id);
     }
+    
+    /// Mark the current buffer position as the start of a new command
+    /// Call this BEFORE sending a command to the terminal
+    pub async fn mark_command_start(&self, terminal_id: &str) {
+        let buffers = self.output_buffers.read().await;
+        let position = buffers.get(terminal_id).map(|b| b.len()).unwrap_or(0);
+        drop(buffers);
+        
+        let mut positions = self.command_start_positions.write().await;
+        positions.insert(terminal_id.to_string(), position);
+    }
+    
+    /// Get output that arrived AFTER the last command was started
+    /// This prevents matching patterns from old/previous output
+    pub async fn get_output_since_command_start(&self, terminal_id: &str) -> Vec<String> {
+        let positions = self.command_start_positions.read().await;
+        let start_pos = positions.get(terminal_id).copied().unwrap_or(0);
+        drop(positions);
+        
+        let buffers = self.output_buffers.read().await;
+        if let Some(buffer) = buffers.get(terminal_id) {
+            if start_pos < buffer.len() {
+                buffer[start_pos..].to_vec()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        }
+    }
+    
+    /// Get output since command start, optimized for AI
+    pub async fn get_optimized_output_since_command_start(&self, terminal_id: &str) -> String {
+        let raw_lines = self.get_output_since_command_start(terminal_id).await;
+        if raw_lines.is_empty() {
+            return String::new();
+        }
+        output_optimizer::optimize_output(&raw_lines.join("\n"))
+    }
 }
 
 // ============================================================================
@@ -170,6 +213,10 @@ impl Tool for ExecuteCommandTool {
 
         println!("[Tool] execute_command: sending '{}' to terminal {}", command, terminal_id);
 
+        // Mark the current buffer position BEFORE sending the command
+        // This allows wait_for_pattern to only look at NEW output
+        self.state.mark_command_start(terminal_id).await;
+
         // Execute the command via the callback
         let executor = self.executor.clone();
         let terminal_id_owned = terminal_id.clone();
@@ -182,13 +229,13 @@ impl Tool for ExecuteCommandTool {
         // Wait a moment for initial output
         tokio::time::sleep(Duration::from_millis(1000)).await;
 
-        // Read optimized output that's arrived so far
-        let output = self.state.get_optimized_output(terminal_id, 50).await;
+        // Read optimized output that's arrived SINCE we started the command
+        let output = self.state.get_optimized_output_since_command_start(terminal_id).await;
         
         println!("[Tool] execute_command: got output ({} chars)", output.len());
         
         if output.is_empty() {
-            Ok(format!("Command '{}' sent. Use read_terminal_output to see results.", command))
+            Ok(format!("Command '{}' sent. Use read_terminal_output or wait_for_pattern to see results.", command))
         } else {
             Ok(format!("Command '{}' executed. Output:\n{}", command, output))
         }
@@ -367,8 +414,9 @@ impl Tool for RequestUserInputTool {
                 // Don't log the actual value for security
                 println!("[Tool] request_user_input: received user input, sending to terminal");
                 
-                // Clear the buffer before sending to avoid confusion with stale output
-                self.state.clear_buffer(terminal_id).await;
+                // Mark the command start position BEFORE sending input
+                // This allows subsequent wait_for_pattern to see output after this input
+                self.state.mark_command_start(terminal_id).await;
                 
                 // Send the input directly to the terminal with newline
                 let input_with_newline = format!("{}\n", value);
@@ -377,13 +425,21 @@ impl Tool for RequestUserInputTool {
                     .map_err(|e| ToolError::ExecutionFailed(format!("Failed to send input: {}", e)))?;
 
                 // Wait longer for password prompts as they often have processing time
-                let wait_time = if is_password { 1500 } else { 500 };
+                let wait_time = if is_password { 2000 } else { 500 };
                 tokio::time::sleep(Duration::from_millis(wait_time)).await;
-                let output = self.state.get_optimized_output(terminal_id, 20).await;
+                
+                // Get output since we sent the input
+                let output = self.state.get_optimized_output_since_command_start(terminal_id).await;
                 
                 if is_password {
-                    // Don't reveal anything about the password
-                    Ok("Password entered successfully. Waiting for authentication...".to_string())
+                    // For passwords, check if we got past the prompt
+                    if output.is_empty() {
+                        Ok("Password entered. Use wait_for_pattern or read_terminal_output to check result.".to_string())
+                    } else if output.contains("incorrect") || output.contains("Authentication failure") || output.contains("Sorry") {
+                        Ok(format!("Password may have failed. Output:\n{}", output))
+                    } else {
+                        Ok(format!("Password accepted. Output:\n{}", output))
+                    }
                 } else {
                     if output.is_empty() {
                         Ok("Input sent successfully.".to_string())
@@ -529,6 +585,60 @@ impl WaitForPatternTool {
     pub fn new(state: Arc<TerminalToolState>) -> Self {
         Self { state }
     }
+    
+    /// Check if the LAST non-empty line of output looks like a shell prompt
+    /// This is more strict than checking anywhere in output
+    fn ends_with_shell_prompt(output: &str) -> bool {
+        // Get the last few non-empty lines (some terminals add blank lines)
+        let last_lines: Vec<&str> = output
+            .lines()
+            .rev()
+            .filter(|l| !l.trim().is_empty())
+            .take(3)
+            .collect();
+        
+        if last_lines.is_empty() {
+            return false;
+        }
+        
+        let last_line = last_lines[0].trim();
+        
+        // Skip if it's too short to be a real prompt
+        if last_line.len() < 2 {
+            return false;
+        }
+        
+        // Common shell prompt patterns - must be at the END of the line
+        // user@host:~$ or root@host:~# or [user@host ~]$ etc.
+        
+        // Check for $ # % at end with optional space
+        let trimmed = last_line.trim_end();
+        let ends_with_prompt_char = trimmed.ends_with('$') || trimmed.ends_with('#') || trimmed.ends_with('%');
+        
+        if ends_with_prompt_char {
+            // Make sure it looks like a real prompt:
+            // - Contains @ (user@host)
+            // - Contains : (host:path)
+            // - Ends with ]$ or ]# (bracketed prompts like [user@host ~]$)
+            // - Or is a simple prompt with username pattern
+            if trimmed.contains('@') || trimmed.contains(':') || 
+               trimmed.ends_with("]$") || trimmed.ends_with("]#") || trimmed.ends_with("]%") ||
+               trimmed.contains("~") {
+                return true;
+            }
+            // Also accept if the line is short and looks like a simple prompt (e.g., "bash-5.1$")
+            if trimmed.len() < 30 && !trimmed.contains(' ') {
+                return true;
+            }
+        }
+        
+        // PowerShell/Windows style prompts ending with >
+        if trimmed.ends_with('>') && (trimmed.contains(':') || trimmed.contains("PS ")) {
+            return true;
+        }
+        
+        false
+    }
 }
 
 #[async_trait]
@@ -536,16 +646,22 @@ impl Tool for WaitForPatternTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "wait_for_pattern".to_string(),
-            description: "Wait until a specific pattern appears in the terminal output. Useful for waiting for command completion or specific prompts.".to_string(),
+            description: "Wait until one of the specified patterns appears in the terminal output, or until a shell prompt indicates command completion. Useful for waiting for command completion or specific prompts. Also automatically checks for shell prompt ($, #, %) every few seconds as a fallback.".to_string(),
             parameters: ToolParameters::new()
                 .with_property(
-                    "pattern",
-                    ParameterSchema::string_with_desc("The text pattern to wait for"),
+                    "patterns",
+                    ParameterSchema::array(ParameterSchema::string())
+                        .with_description("Array of text patterns to wait for. Returns when ANY pattern is found."),
                     true,
                 )
                 .with_property(
                     "timeout_seconds",
                     ParameterSchema::integer().with_description("Maximum time to wait in seconds. Default 30, max 120."),
+                    false,
+                )
+                .with_property(
+                    "check_shell_prompt",
+                    ParameterSchema::boolean().with_description("Also check for shell prompt ($, #, %) as indication of command completion. Default true."),
                     false,
                 ),
         }
@@ -555,33 +671,85 @@ impl Tool for WaitForPatternTool {
         let terminal_id = ctx.terminal_id.as_ref()
             .ok_or_else(|| ToolError::ExecutionFailed("No terminal ID in context".to_string()))?;
         
-        let pattern = args.get("pattern")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("Missing 'pattern' argument".to_string()))?;
+        // Support both single "pattern" (legacy) and "patterns" array
+        let patterns: Vec<String> = if let Some(patterns_val) = args.get("patterns") {
+            if let Some(arr) = patterns_val.as_array() {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            } else if let Some(s) = patterns_val.as_str() {
+                vec![s.to_string()]
+            } else {
+                return Err(ToolError::InvalidArguments("'patterns' must be an array of strings".to_string()));
+            }
+        } else if let Some(pattern) = args.get("pattern").and_then(|v| v.as_str()) {
+            // Legacy single pattern support
+            vec![pattern.to_string()]
+        } else {
+            return Err(ToolError::InvalidArguments("Missing 'patterns' argument".to_string()));
+        };
+        
+        if patterns.is_empty() {
+            return Err(ToolError::InvalidArguments("At least one pattern is required".to_string()));
+        }
 
         let timeout_secs = args.get("timeout_seconds")
             .and_then(|v| v.as_u64())
             .map(|v| v.min(120))
             .unwrap_or(30);
+            
+        let check_shell_prompt = args.get("check_shell_prompt")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
         
+        println!("[Tool] wait_for_pattern: waiting for patterns {:?} (timeout: {}s, check_shell: {})", 
+            patterns, timeout_secs, check_shell_prompt);
+        
+        // Track if we've seen any output yet (to avoid false early shell prompt detection)
+        let mut seen_output = false;
+        
         loop {
             if tokio::time::Instant::now() >= deadline {
+                // On timeout, return what output we have so far for debugging
+                let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;
                 return Err(ToolError::ExecutionFailed(format!(
-                    "Timeout waiting for pattern '{}' after {} seconds",
-                    pattern, timeout_secs
+                    "Timeout waiting for patterns {:?} after {} seconds. Output so far:\n{}",
+                    patterns, timeout_secs, recent
                 )));
             }
 
-            let output = self.state.get_recent_output(terminal_id, 100).await;
+            // Get output SINCE the last command was started - this prevents matching old prompts
+            let output = self.state.get_output_since_command_start(terminal_id).await;
             let combined = output.join("\n");
             
-            if combined.contains(pattern) {
-                return Ok(format!("Pattern '{}' found in output", pattern));
+            // Track if we've received any meaningful output
+            if !seen_output && !combined.trim().is_empty() {
+                seen_output = true;
+            }
+            
+            // Check for any of the patterns in NEW output only
+            for pattern in &patterns {
+                if combined.contains(pattern.as_str()) {
+                    println!("[Tool] wait_for_pattern: found pattern '{}'", pattern);
+                    let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;
+                    return Ok(format!("Pattern '{}' found. Output:\n{}", pattern, recent));
+                }
+            }
+            
+            // Check for shell prompt on EVERY iteration for fast command completion detection
+            // Only check after we've seen some output to avoid false positives
+            if check_shell_prompt && seen_output {
+                // Check if shell prompt is at the END of NEW output
+                if Self::ends_with_shell_prompt(&combined) {
+                    println!("[Tool] wait_for_pattern: shell prompt detected at end of output, command complete");
+                    let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;
+                    return Ok(format!("Command completed (shell prompt detected). Output:\n{}", recent));
+                }
             }
 
-            // Wait a bit before checking again
+            // Wait a bit before checking again (200ms for responsive detection)
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
@@ -760,6 +928,124 @@ impl Tool for ReadFileTool {
 }
 
 // ============================================================================
+// Web Search Tool
+// ============================================================================
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Tool for searching the web using Perplexity API via Hana proxy
+/// Limited to 1 search per agent run to prevent excessive API usage
+pub struct WebSearchTool {
+    api_base_url: String,
+    api_key: Option<String>,
+    search_count: Arc<AtomicUsize>,
+}
+
+impl WebSearchTool {
+    pub fn new(api_base_url: String, api_key: Option<String>, search_count: Arc<AtomicUsize>) -> Self {
+        Self { 
+            api_base_url, 
+            api_key,
+            search_count,
+        }
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct WebSearchResponse {
+    answer: String,
+    citations: Vec<String>,
+    search_results: Vec<WebSearchResult>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct WebSearchResult {
+    title: String,
+    url: String,
+    snippet: Option<String>,
+}
+
+#[async_trait]
+impl Tool for WebSearchTool {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "web_search".to_string(),
+            description: "Search the web for current information. Use this when you need up-to-date information about events, news, documentation, or any topic where your training data might be outdated. Returns a summary answer with citations and source URLs.".to_string(),
+            parameters: ToolParameters::new()
+                .with_property(
+                    "query",
+                    ParameterSchema::string_with_desc("The search query. Be specific and detailed for best results."),
+                    true,
+                ),
+        }
+    }
+
+    async fn execute(&self, args: Value, _ctx: &ToolContext) -> ToolResult {
+        // Enforce single search limit per request
+        let previous_count = self.search_count.fetch_add(1, Ordering::SeqCst);
+        if previous_count >= 1 {
+            return Err(ToolError::ExecutionFailed(
+                "Search limit reached: Only ONE web search is allowed per user request. \
+                 You already searched once - use that information to answer. \
+                 If you need more info, ask the user to make a new request.".to_string()
+            ));
+        }
+        
+        let query = args.get("query")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ToolError::InvalidArguments("Missing 'query' argument".to_string()))?;
+
+        println!("[Tool] web_search: searching for '{}'", query);
+
+        let client = reqwest::Client::new();
+        let url = format!("{}/v1/search", self.api_base_url);
+        
+        let mut request = client.post(&url)
+            .header("Content-Type", "application/json")
+            .json(&serde_json::json!({
+                "query": query
+            }));
+
+        // Add authorization if we have an API key (OAuth token)
+        if let Some(ref key) = self.api_key {
+            request = request.header("Authorization", format!("Bearer {}", key));
+        }
+
+        let response = request.send().await
+            .map_err(|e| ToolError::ExecutionFailed(format!("Search request failed: {}", e)))?;
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
+            return Err(ToolError::ExecutionFailed(format!("Search failed with status {}: {}", status, error_text)));
+        }
+
+        let search_response: WebSearchResponse = response.json().await
+            .map_err(|e| ToolError::ExecutionFailed(format!("Failed to parse search response: {}", e)))?;
+
+        // Format the response for the AI
+        let mut result = String::new();
+        result.push_str(&search_response.answer);
+        result.push_str("\n\n");
+        
+        // Add sources as simple URL list for the AI to cite inline
+        if !search_response.citations.is_empty() {
+            result.push_str("Sources:\n");
+            for citation in &search_response.citations {
+                result.push_str(&format!("- {}\n", citation));
+            }
+        } else if !search_response.search_results.is_empty() {
+            result.push_str("Sources:\n");
+            for source in &search_response.search_results {
+                result.push_str(&format!("- {}\n", source.url));
+            }
+        }
+
+        Ok(result)
+    }
+}
+
+// ============================================================================
 // Render UI Component Tool
 // ============================================================================
 
@@ -858,8 +1144,11 @@ pub fn create_terminal_tools(
     executor: CommandExecutor,
     state: Arc<TerminalToolState>,
     app_handle: AppHandle,
+    api_base_url: Option<String>,
+    api_key: Option<String>,
+    search_counter: Arc<AtomicUsize>,
 ) -> Vec<Arc<dyn Tool>> {
-    vec![
+    let mut tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ExecuteCommandTool::new(executor.clone(), state.clone())) as Arc<dyn Tool>,
         Arc::new(ReadOutputTool::new(state.clone())),
         Arc::new(SendKeyTool::new(executor.clone(), state.clone())),
@@ -870,5 +1159,12 @@ pub fn create_terminal_tools(
         Arc::new(ReadFileTool::new(executor.clone(), state.clone())),
         Arc::new(RequestUserInputTool::new(state.clone(), app_handle, executor.clone())),
         Arc::new(RenderUITool::new()),
-    ]
+    ];
+
+    // Add web search tool if API URL is configured
+    if let Some(base_url) = api_base_url {
+        tools.push(Arc::new(WebSearchTool::new(base_url, api_key, search_counter)));
+    }
+
+    tools
 }
