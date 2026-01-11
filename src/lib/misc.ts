@@ -16,7 +16,7 @@ export const sidebarViews = [
   { id: "hosts", icon: Server, title: "Hosts" },
   { id: "credentials", icon: Key, title: "Credentials" },
   { id: "files", icon: FolderOpen, title: "Files" },
-  { id: "ai", icon: Sparkles, title: "AI", component: AI },
+  { id: "ai", icon: Sparkles, title: "Assistant", component: AI },
   { id: "account", icon: User, title: "Account", component: Account },
   { id: "settings", icon: Settings, title: "Settings" },
 ];

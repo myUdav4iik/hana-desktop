@@ -193,7 +193,7 @@ impl Tool for ExecuteCommandTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "execute_command".to_string(),
-            description: "Execute a shell command in the terminal. The command will be sent to the terminal and executed. Use this to run any shell commands like ls, cd, cat, grep, etc. After executing, use read_terminal_output to see the results.".to_string(),
+            description: "Execute a shell command in the terminal. The command is sent and initial output is returned after a short wait. For commands that take time (installs, searches, builds), ALWAYS use wait_for_pattern afterward to ensure completion before executing the next command.".to_string(),
             parameters: ToolParameters::new()
                 .with_property(
                     "command",
@@ -211,8 +211,6 @@ impl Tool for ExecuteCommandTool {
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidArguments("Missing 'command' argument".to_string()))?;
 
-        println!("[Tool] execute_command: sending '{}' to terminal {}", command, terminal_id);
-
         // Mark the current buffer position BEFORE sending the command
         // This allows wait_for_pattern to only look at NEW output
         self.state.mark_command_start(terminal_id).await;
@@ -226,18 +224,27 @@ impl Tool for ExecuteCommandTool {
         executor(terminal_id_owned, command_with_newline).await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to execute command: {}", e)))?;
 
-        // Wait a moment for initial output
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        // Wait for initial output (2 seconds to allow slow devices to respond)
+        tokio::time::sleep(Duration::from_millis(2000)).await;
 
         // Read optimized output that's arrived SINCE we started the command
         let output = self.state.get_optimized_output_since_command_start(terminal_id).await;
         
-        println!("[Tool] execute_command: got output ({} chars)", output.len());
-        
         if output.is_empty() {
-            Ok(format!("Command '{}' sent. Use read_terminal_output or wait_for_pattern to see results.", command))
+            Ok(format!("Command '{}' sent. No output yet - use wait_for_pattern to wait for completion.", command))
         } else {
-            Ok(format!("Command '{}' executed. Output:\n{}", command, output))
+            // Check if we see a shell prompt at the end, indicating completion
+            let lines: Vec<&str> = output.lines().collect();
+            let has_prompt = lines.last().map(|l| {
+                let t = l.trim();
+                t.ends_with('$') || t.ends_with('#') || t.ends_with('%')
+            }).unwrap_or(false);
+            
+            if has_prompt {
+                Ok(format!("Command '{}' completed. Output:\n{}", command, output))
+            } else {
+                Ok(format!("Command '{}' executing. Partial output:\n{}\n\nUse wait_for_pattern if you need to wait for completion.", command, output))
+            }
         }
     }
 }
@@ -298,8 +305,6 @@ impl Tool for SendKeyTool {
             // For single chars like 'q', 'y', 'n', or short text, send as-is
             other => other.to_string(),
         };
-
-        println!("[Tool] send_key: sending '{}' to terminal {}", key, terminal_id);
 
         let executor = self.executor.clone();
         executor(terminal_id.clone(), bytes).await
@@ -387,8 +392,6 @@ impl Tool for RequestUserInputTool {
         // Generate unique request ID
         let request_id = format!("input_{}", uuid::Uuid::new_v4());
 
-        println!("[Tool] request_user_input: requesting input for terminal {} (password: {})", terminal_id, is_password);
-
         // Register the request and get a receiver for the response
         let response_rx = self.state.register_input_request(request_id.clone()).await;
 
@@ -411,9 +414,6 @@ impl Tool for RequestUserInputTool {
 
         match result {
             Ok(Ok(value)) => {
-                // Don't log the actual value for security
-                println!("[Tool] request_user_input: received user input, sending to terminal");
-                
                 // Mark the command start position BEFORE sending input
                 // This allows subsequent wait_for_pattern to see output after this input
                 self.state.mark_command_start(terminal_id).await;
@@ -556,8 +556,8 @@ impl Tool for WaitSecondsTool {
         let reason = args.get("reason")
             .and_then(|v| v.as_str())
             .unwrap_or("waiting");
-
-        println!("[Tool] wait_seconds: waiting {} seconds ({})", seconds, reason);
+        
+        let _ = reason; // Used for context in tool call
         
         tokio::time::sleep(Duration::from_secs(seconds)).await;
 
@@ -704,9 +704,6 @@ impl Tool for WaitForPatternTool {
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
         
-        println!("[Tool] wait_for_pattern: waiting for patterns {:?} (timeout: {}s, check_shell: {})", 
-            patterns, timeout_secs, check_shell_prompt);
-        
         // Track if we've seen any output yet (to avoid false early shell prompt detection)
         let mut seen_output = false;
         
@@ -732,7 +729,6 @@ impl Tool for WaitForPatternTool {
             // Check for any of the patterns in NEW output only
             for pattern in &patterns {
                 if combined.contains(pattern.as_str()) {
-                    println!("[Tool] wait_for_pattern: found pattern '{}'", pattern);
                     let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;
                     return Ok(format!("Pattern '{}' found. Output:\n{}", pattern, recent));
                 }
@@ -743,7 +739,6 @@ impl Tool for WaitForPatternTool {
             if check_shell_prompt && seen_output {
                 // Check if shell prompt is at the END of NEW output
                 if Self::ends_with_shell_prompt(&combined) {
-                    println!("[Tool] wait_for_pattern: shell prompt detected at end of output, command complete");
                     let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;
                     return Ok(format!("Command completed (shell prompt detected). Output:\n{}", recent));
                 }
@@ -994,8 +989,6 @@ impl Tool for WebSearchTool {
         let query = args.get("query")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidArguments("Missing 'query' argument".to_string()))?;
-
-        println!("[Tool] web_search: searching for '{}'", query);
 
         let client = reqwest::Client::new();
         let url = format!("{}/v1/search", self.api_base_url);

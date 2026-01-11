@@ -40,6 +40,9 @@
   // AI execution state for glow effect
   let isAIExecuting = $state(false);
   let aiExecutingTimeout: ReturnType<typeof setTimeout> | null = null;
+  
+  // Handler for agent-stopped events (stored for cleanup)
+  let handleAgentStopped: ((e: Event) => void) | null = null;
 
   /**
    * Initialize xterm.js terminal when component mounts and connection is established
@@ -86,6 +89,19 @@
       }
       // Note: text_delta no longer turns off glow - only run completion does
     });
+    
+    // Listen for user-initiated stop events
+    handleAgentStopped = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail?.terminalId === tab.internalState?.terminalId) {
+        if (aiExecutingTimeout) {
+          clearTimeout(aiExecutingTimeout);
+          aiExecutingTimeout = null;
+        }
+        isAIExecuting = false;
+      }
+    };
+    window.addEventListener('agent-stopped', handleAgentStopped);
   });
 
   /**
@@ -103,6 +119,9 @@
     }
     if (aiExecutingTimeout) {
       clearTimeout(aiExecutingTimeout);
+    }
+    if (handleAgentStopped) {
+      window.removeEventListener('agent-stopped', handleAgentStopped);
     }
 
     // Clean up SSH connection if exists

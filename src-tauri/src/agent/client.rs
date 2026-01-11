@@ -234,9 +234,6 @@ impl OpenAIClient {
     ) -> Result<(AssistantMessage, RequestUsage), ClientError> {
         let url = format!("{}/v1/chat/completions", self.config.api_base_url);
 
-        println!("[Client] Making API request to: {}", url);
-        println!("[Client] Model: {}, Messages count: {}", self.config.model, messages.len());
-
         let request = ChatCompletionRequest {
             model: self.config.model.clone(),
             messages: self.messages_to_api(messages),
@@ -255,34 +252,52 @@ impl OpenAIClient {
             req_builder = req_builder.header("Authorization", format!("Bearer {}", key));
         }
 
-        println!("[Client] Sending request...");
-        
         let response = req_builder
             .send()
             .await
             .map_err(|e| {
-                eprintln!("[Client] Request failed: {}", e);
-                ClientError::RequestFailed(e.to_string())
+                // Categorize connection errors without logging to console
+                if e.is_connect() || e.is_timeout() {
+                    ClientError::ConnectionFailed
+                } else {
+                    ClientError::ConnectionFailed
+                }
             })?;
 
-        println!("[Client] Response status: {}", response.status());
+        let status = response.status();
 
-        if !response.status().is_success() {
-            let status = response.status();
+        if !status.is_success() {
+            let status_code = status.as_u16();
             let error_text = response.text().await.unwrap_or_default();
-            eprintln!("[Client] API error {}: {}", status, error_text);
-            return Err(ClientError::ApiError(format!("{}: {}", status, error_text)));
+            
+            // Categorize HTTP errors
+            return Err(match status_code {
+                401 | 403 => ClientError::Unauthorized,
+                404 => ClientError::NotFound,
+                429 => ClientError::RateLimited,
+                500..=599 => {
+                    // Check for quota exceeded in error body
+                    if error_text.to_lowercase().contains("quota") {
+                        ClientError::QuotaExceeded(error_text)
+                    } else {
+                        ClientError::ServerError(status_code)
+                    }
+                }
+                _ => {
+                    // Check for quota exceeded in other responses
+                    if error_text.to_lowercase().contains("quota") {
+                        ClientError::QuotaExceeded(error_text)
+                    } else {
+                        ClientError::ApiError(status_code, error_text)
+                    }
+                }
+            });
         }
 
         let response: ChatCompletionResponse = response
             .json()
             .await
-            .map_err(|e| {
-                eprintln!("[Client] Parse error: {}", e);
-                ClientError::ParseError(e.to_string())
-            })?;
-
-        println!("[Client] Received response with {} choices", response.choices.len());
+            .map_err(|e| ClientError::ParseError(e.to_string()))?;
 
         let choice = response.choices.into_iter().next()
             .ok_or_else(|| ClientError::ParseError("No choices in response".to_string()))?;
@@ -322,17 +337,35 @@ impl OpenAIClient {
 
 #[derive(Debug, Clone)]
 pub enum ClientError {
-    RequestFailed(String),
-    ApiError(String),
+    /// Connection failed (network unreachable, DNS failure, connection refused)
+    ConnectionFailed,
+    /// Server returned 429 Too Many Requests
+    RateLimited,
+    /// Server returned 404 Not Found
+    NotFound,
+    /// Server returned 5xx error
+    ServerError(u16),
+    /// Server returned 401/403 (authentication issues)
+    Unauthorized,
+    /// Quota exceeded (extracted from response body)
+    QuotaExceeded(String),
+    /// Other API errors
+    ApiError(u16, String),
+    /// Failed to parse response
     ParseError(String),
 }
 
 impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ClientError::RequestFailed(s) => write!(f, "Request failed: {}", s),
-            ClientError::ApiError(s) => write!(f, "API error: {}", s),
-            ClientError::ParseError(s) => write!(f, "Parse error: {}", s),
+            ClientError::ConnectionFailed => write!(f, "connection_failed"),
+            ClientError::RateLimited => write!(f, "rate_limit_exceeded"),
+            ClientError::NotFound => write!(f, "api_not_found"),
+            ClientError::ServerError(code) => write!(f, "server_error_{}", code),
+            ClientError::Unauthorized => write!(f, "unauthorized"),
+            ClientError::QuotaExceeded(msg) => write!(f, "quota_exceeded: {}", msg),
+            ClientError::ApiError(code, msg) => write!(f, "api_error_{}: {}", code, msg),
+            ClientError::ParseError(s) => write!(f, "parse_error: {}", s),
         }
     }
 }

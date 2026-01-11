@@ -254,15 +254,16 @@ When to search:
 - ONLY for current/recent information not in your training data
 - NEVER search for basic facts you already know
 
-Citation format:
-- Place source URL IMMEDIATELY after the fact it supports, inline in the text
+Citation format (CRITICAL - follow exactly):
+- Place the ACTUAL source URL immediately after the fact it supports
 - Format: "The CPU scores 2500 points. https://example.com/benchmarks"
-- Just paste the raw URL with a space before it - NO brackets, NO markdown links, NO special formatting
-- WRONG: [source](url), 【url】, (url), [url]
-- CORRECT: "fact here. https://example.com"
+- Just paste the raw URL with a space before it
+- NEVER use placeholders like 【source】, [source], (source) - use the REAL URL
+- NEVER use markdown link syntax like [text](url)
+- NEVER use brackets of any kind around URLs
 - URLs auto-render as clickable badges showing the domain
 - Do NOT create a "Sources" section at the end - inline only
-- Cite only 1-2 most relevant sources total
+- Cite only 1-2 most relevant sources total from your search results
 
 IMPORTANT - OUTPUT OPTIMIZATION:
 Terminal output you receive has been automatically cleaned and optimized:
@@ -291,6 +292,19 @@ COMMAND EXECUTION:
   4. NEVER use "$", "#", or "%" as patterns - shell prompt detection is automatic
   5. Use meaningful patterns from the expected output, e.g., "CONTAINER" for docker ps
 
+PAGERS & INTERACTIVE VIEWERS (less, more, man, vim, nano, etc.):
+⚠️ AVOID PAGERS - they block the terminal and require manual exit
+- ALWAYS add flags to prevent paging: use --no-pager, -P '', or pipe to cat
+- Examples:
+  - git log --no-pager (NOT git log)
+  - git diff --no-pager (NOT git diff)  
+  - man -P cat <command> OR <command> --help (NOT man <command>)
+  - less -F -X file (auto-quit if fits) OR cat file (NOT less file)
+- If stuck in a pager (you see ":", "(END)", "Press h for help", "q to quit"):
+  - Use send_key with key "q" to exit
+  - Then read output and continue
+- For viewing file contents: use the read_file tool or cat, NOT less/vim/nano
+
 INTERACTIVE INPUT:
 - ONLY respond to interactive prompts that are already visible in terminal output
 - NEVER send keystrokes or user input preemptively
@@ -315,6 +329,9 @@ FAILURE HANDLING:
 
 OUTPUT & FORMATTING:
 - Use markdown for text formatting (bold, italic, lists, code blocks)
+- NEVER use strikethrough (~text~) - it renders incorrectly
+- NEVER use tildes (~) around numbers or text
+- For approximate values, use "approximately" or "~" as a prefix only (e.g., "~340" not "~340~")
 - Code blocks for commands and terminal output
 - Lists when appropriate
 
@@ -430,15 +447,11 @@ pub async fn send_agent_message(
     state: State<'_, AgentManagerState>,
     request: SendMessageRequest,
 ) -> Result<SendMessageResponse, String> {
-    println!("[Agent] send_agent_message called for terminal: {}", request.terminal_id);
-    
     // Get the session
     let mut sessions = state.sessions.write().await;
     let session = sessions.get_mut(&request.terminal_id)
         .ok_or_else(|| "No agent session for this terminal. Call start_agent_session first.".to_string())?;
 
-    println!("[Agent] Found session, creating tool context");
-    
     // Reset search counter at the start of each new user message
     // This enforces the "1 search per request" limit
     session.search_counter.store(0, Ordering::SeqCst);
@@ -455,19 +468,13 @@ pub async fn send_agent_message(
 
     // Spawn task to forward events to frontend
     tokio::spawn(async move {
-        println!("[Agent] Event forwarding task started for terminal: {}", terminal_id);
         while let Some(event) = event_rx.recv().await {
-            println!("[Agent] Forwarding event to frontend: {:?}", event);
             let payload = AgentEventPayload {
                 terminal_id: terminal_id.clone(),
                 event,
             };
-            match app_handle.emit("agent-event", &payload) {
-                Ok(_) => println!("[Agent] Event emitted successfully"),
-                Err(e) => eprintln!("[Agent] Failed to emit event: {}", e),
-            }
+            let _ = app_handle.emit("agent-event", &payload);
         }
-        println!("[Agent] Event forwarding task ended");
     });
 
     // Run the agent
@@ -477,16 +484,12 @@ pub async fn send_agent_message(
         Some(session.messages.clone())
     };
 
-    println!("[Agent] Running agent with message: {}", request.message);
-    
     let result = session.agent.run_stream(
         &request.message,
         &ctx,
         message_history,
         event_tx,
     ).await;
-
-    println!("[Agent] Agent run completed. Success: {}, Error: {:?}", result.success, result.error);
 
     // Update session messages
     session.messages = result.messages.clone();

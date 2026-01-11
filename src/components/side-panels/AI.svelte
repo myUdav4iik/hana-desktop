@@ -196,7 +196,7 @@
 	const welcomeMessage: Message = {
 		id: "welcome",
 		role: "assistant",
-		content: "Hello! I'm Hana, your AI terminal assistant. Select a terminal to get started, then ask me to help with commands, file operations, or server management.",
+		content: "Hello! I'm Hana, your terminal assistant. Select a terminal to get started, then ask me to help with commands, file operations, or server management.",
 	};
 
 	// Get messages for current terminal
@@ -369,14 +369,10 @@
 		}
 	});
 
-	// Auto-select first terminal if none selected
+	// Clear selection if terminal was disconnected
 	$effect(() => {
-		if (!selectedTerminalTabId && connectedTerminals.length > 0) {
-			selectedTerminalTabId = connectedTerminals[0].id;
-		}
-		// Clear selection if terminal was disconnected
 		if (selectedTerminalTabId && !connectedTerminals.find(t => t.id === selectedTerminalTabId)) {
-			selectedTerminalTabId = connectedTerminals.length > 0 ? connectedTerminals[0].id : null;
+			selectedTerminalTabId = null;
 		}
 	});
 
@@ -589,25 +585,32 @@
 				break;
 			
 			case "run_error":
-				console.log("[AI] Run error:", event.error);
 				// Remove any streaming message and add error (unless we stopped it)
 				if (!isStopping) {
 					const errorStr = String(event.error || "").toLowerCase();
-					let errorMessage = event.error;
+					let errorMessage: string;
 					let isQuotaError = false;
 					
-					if (errorStr.includes("quota_exceeded") || errorStr.includes("daily token quota")) {
+					// Map structured error codes to user-friendly messages
+					if (errorStr.includes("quota_exceeded")) {
 						// Extract reset time if available
 						const match = String(event.error).match(/(\d+\/\d+)\s*tokens/i);
 						const usage = match ? match[1] : null;
 						errorMessage = `Daily token quota exceeded${usage ? ` (${usage})` : ''}. Your quota resets at midnight UTC.`;
 						isQuotaError = true;
-					} else if (errorStr.includes("connection refused") || errorStr.includes("failed to connect") || errorStr.includes("network")) {
-						errorMessage = "AI service is currently unavailable. Please try again later.";
-					} else if (errorStr.includes("api error") || errorStr.includes("500") || errorStr.includes("502") || errorStr.includes("503")) {
-						errorMessage = "AI service is experiencing issues. Please try again in a moment.";
-					} else if (errorStr.includes("rate limit") || errorStr.includes("429")) {
+					} else if (errorStr.includes("connection_failed")) {
+						errorMessage = "Unable to reach the Assistant service. Please check your connection and try again.";
+					} else if (errorStr.includes("rate_limit")) {
 						errorMessage = "Rate limit exceeded. Please wait a moment before trying again.";
+					} else if (errorStr.includes("api_not_found") || errorStr.includes("404")) {
+						errorMessage = "Assistant service endpoint not found. Please check your settings.";
+					} else if (errorStr.includes("unauthorized") || errorStr.includes("401") || errorStr.includes("403")) {
+						errorMessage = "Authentication failed. Please check your API key or log in again.";
+					} else if (errorStr.includes("server_error") || errorStr.includes("500") || errorStr.includes("502") || errorStr.includes("503")) {
+						errorMessage = "Assistant service is experiencing issues. Please try again in a moment.";
+					} else {
+						// For any other errors, show a generic message
+						errorMessage = "Something went wrong. Please try again.";
 					}
 					
 					updateMessages(msgs => {
@@ -616,8 +619,8 @@
 							id: generateId(),
 							role: "assistant",
 							content: isQuotaError 
-								? `⚠️ ${errorMessage}\n\nTip: You can configure your own API key in settings to avoid quota limits.`
-								: `Error: ${errorMessage}`,
+								? `${errorMessage}\n\nTip: You can configure your own API key and API base URL in settings to avoid quota limits.`
+								: `${errorMessage}`,
 							isError: true,
 						});
 						return filtered;
@@ -773,7 +776,6 @@
 	async function handleStop() {
 		if (!isTyping) return;
 		
-		console.log("[AI] Stop requested");
 		isStopping = true;
 		
 		// Update the streaming message to show it was stopped
@@ -788,19 +790,26 @@
 			return filtered;
 		});
 		
-		// Reset UI state immediately
-		isTyping = false;
-		agentStatus = null;
-		
-		// Clear the agent history to reset the conversation state
+		// Emit a synthetic run_stopped event so the terminal can turn off its glow
 		const terminalInfo = getSelectedTerminalInfo();
 		if (terminalInfo?.terminalId) {
+			window.dispatchEvent(new CustomEvent('agent-stopped', { 
+				detail: { terminalId: terminalInfo.terminalId } 
+			}));
+			
+			// Clear the agent history to reset the conversation state
 			try {
 				await invoke("clear_agent_history", { terminalId: terminalInfo.terminalId });
 			} catch (e) {
 				console.error("Error clearing agent history:", e);
 			}
 		}
+		
+		// Reset UI state immediately
+		isTyping = false;
+		agentStatus = null;
+		isStopping = false;
+		currentRunId = null;
 		
 		await tick();
 		scrollToBottom();
@@ -846,8 +855,9 @@
 	<div class="border-b border-border/40 p-2">
 		<div class="relative">
 			<button
-				class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-secondary/50 hover:bg-secondary/80 transition-colors text-sm"
-				onclick={() => showTerminalDropdown = !showTerminalDropdown}
+				class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-secondary/50 transition-colors text-sm {connectedTerminals.length === 0 ? 'opacity-60 cursor-not-allowed' : 'hover:bg-secondary/80'}"
+				onclick={() => connectedTerminals.length > 0 && (showTerminalDropdown = !showTerminalDropdown)}
+				disabled={connectedTerminals.length === 0}
 			>
 				<div class="flex items-center gap-2">
 					<Terminal class="size-4 text-muted-foreground" />
