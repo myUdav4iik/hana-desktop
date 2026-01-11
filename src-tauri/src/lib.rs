@@ -280,6 +280,7 @@ pub fn run() {
             commands::vault_commands::select_vault,
             commands::agent_commands::get_ai_config,
             commands::agent_commands::set_ai_config,
+            commands::agent_commands::check_ai_available,
             commands::agent_commands::start_agent_session,
             commands::agent_commands::send_agent_message,
             commands::agent_commands::clear_agent_history,

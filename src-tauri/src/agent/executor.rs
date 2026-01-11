@@ -6,10 +6,14 @@
 use super::client::{ClientError, OpenAIClient, ClientConfig};
 use super::tools::{Tool, ToolContext, ToolError, ToolRegistry};
 use super::types::*;
+use super::output_optimizer::optimize_message_history;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use uuid::Uuid;
+
+/// Number of recent messages to keep untruncated
+const KEEP_RECENT_MESSAGES: usize = 10;
 
 /// Configuration for an agent
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,6 +197,10 @@ impl Agent {
 
         // Main agent loop
         loop {
+            // Optimize message history to reduce token usage
+            // This truncates old tool results while keeping recent messages intact
+            optimize_message_history(&mut messages, KEEP_RECENT_MESSAGES);
+            
             // Check usage limits
             if let Some(error) = self.config.usage_limits.check_exceeded(&usage) {
                 let _ = event_tx.send(AgentStreamEvent::RunError { error: error.clone() }).await;
@@ -328,8 +336,9 @@ impl AgentBuilder {
         }
     }
 
-    pub fn with_hana_proxy(mut self) -> Self {
-        self.client_config = ClientConfig::with_hana_proxy();
+    /// Use Hana proxy with OAuth token
+    pub fn with_hana_proxy(mut self, oauth_token: Option<String>) -> Self {
+        self.client_config = ClientConfig::with_hana_proxy(oauth_token);
         self
     }
 
@@ -348,6 +357,7 @@ impl AgentBuilder {
         self
     }
 
+    /// Set model (only effective for BYOK, ignored for Hana proxy)
     pub fn with_model(mut self, model: impl Into<String>) -> Self {
         self.client_config.model = model.into();
         self

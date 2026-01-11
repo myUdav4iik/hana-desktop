@@ -11,6 +11,7 @@ pub mod tools;
 pub mod client;
 pub mod executor;
 pub mod terminal_tools;
+pub mod output_optimizer;
 
 pub use types::*;
 pub use tools::{Tool, ToolRegistry, ToolContext, ToolError, ToolResult};

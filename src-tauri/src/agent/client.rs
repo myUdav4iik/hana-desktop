@@ -1,6 +1,6 @@
 //! OpenAI-compatible API client for the agent
 //! 
-//! Supports both the Hana proxy and custom endpoints
+//! Supports both the Hana proxy (with auth) and custom endpoints (BYOK)
 
 use super::types::*;
 use reqwest::Client;
@@ -13,12 +13,14 @@ use tokio::sync::mpsc;
 pub struct ClientConfig {
     /// API base URL (e.g., "http://localhost:3100" for Hana proxy or "https://api.openai.com")
     pub api_base_url: String,
-    /// API key (optional if using Hana proxy with built-in key)
+    /// API key (for custom endpoints) or Hana OAuth token (for Hana proxy)
     pub api_key: Option<String>,
-    /// Model to use
+    /// Model to use (ignored when using Hana proxy - server decides)
     pub model: String,
     /// Request timeout in seconds
     pub timeout_secs: u64,
+    /// Whether this is using Hana's proxy (affects auth header format)
+    pub is_hana_proxy: bool,
 }
 
 impl Default for ClientConfig {
@@ -26,32 +28,48 @@ impl Default for ClientConfig {
         Self {
             api_base_url: "http://localhost:3100".to_string(),
             api_key: None,
-            model: "gpt-4.1".to_string(),
+            model: "default".to_string(), // Server will override for Hana proxy
             timeout_secs: 120,
+            is_hana_proxy: true,
         }
     }
 }
 
 impl ClientConfig {
-    pub fn with_hana_proxy() -> Self {
-        Self::default()
+    /// Create config for Hana proxy with OAuth token
+    pub fn with_hana_proxy(oauth_token: Option<String>) -> Self {
+        Self {
+            api_base_url: "http://localhost:3100".to_string(),
+            api_key: oauth_token,
+            model: "default".to_string(), // Server decides the model
+            timeout_secs: 120,
+            is_hana_proxy: true,
+        }
     }
 
+    /// Create config for OpenAI API
     pub fn with_openai(api_key: impl Into<String>) -> Self {
         Self {
             api_base_url: "https://api.openai.com".to_string(),
             api_key: Some(api_key.into()),
-            model: "gpt-4.1".to_string(),
+            model: "gpt-4o".to_string(),
             timeout_secs: 120,
+            is_hana_proxy: false,
         }
     }
 
-    pub fn with_custom(api_base_url: impl Into<String>, api_key: Option<String>, model: impl Into<String>) -> Self {
+    /// Create config for custom endpoint (BYOK)
+    pub fn with_custom(
+        api_base_url: impl Into<String>, 
+        api_key: Option<String>, 
+        model: impl Into<String>
+    ) -> Self {
         Self {
             api_base_url: api_base_url.into(),
             api_key,
             model: model.into(),
             timeout_secs: 120,
+            is_hana_proxy: false,
         }
     }
 }

@@ -7,6 +7,7 @@
 
 use super::tools::{Tool, ToolContext, ToolError, ToolResult};
 use super::types::{ToolDefinition, ToolParameters, ParameterSchema};
+use super::output_optimizer;
 use async_trait::async_trait;
 use serde_json::Value;
 use std::sync::Arc;
@@ -71,6 +72,16 @@ impl TerminalToolState {
         } else {
             Vec::new()
         }
+    }
+
+    /// Get recent output from a terminal, optimized for AI consumption
+    /// This strips ANSI codes, removes progress bars, and truncates long output
+    pub async fn get_optimized_output(&self, terminal_id: &str, lines: usize) -> String {
+        let raw_lines = self.get_recent_output(terminal_id, lines).await;
+        if raw_lines.is_empty() {
+            return String::new();
+        }
+        output_optimizer::optimize_output(&raw_lines.join("\n"))
     }
 
     /// Clear a terminal's buffer
@@ -171,15 +182,15 @@ impl Tool for ExecuteCommandTool {
         // Wait a moment for initial output
         tokio::time::sleep(Duration::from_millis(1000)).await;
 
-        // Read output that's arrived so far
-        let output = self.state.get_recent_output(terminal_id, 50).await;
+        // Read optimized output that's arrived so far
+        let output = self.state.get_optimized_output(terminal_id, 50).await;
         
-        println!("[Tool] execute_command: got {} lines of output", output.len());
+        println!("[Tool] execute_command: got output ({} chars)", output.len());
         
         if output.is_empty() {
             Ok(format!("Command '{}' sent. Use read_terminal_output to see results.", command))
         } else {
-            Ok(format!("Command '{}' executed. Output:\n{}", command, output.join("\n")))
+            Ok(format!("Command '{}' executed. Output:\n{}", command, output))
         }
     }
 }
@@ -250,13 +261,13 @@ impl Tool for SendKeyTool {
         // Wait briefly for response
         tokio::time::sleep(Duration::from_millis(300)).await;
 
-        // Read any output
-        let output = self.state.get_recent_output(terminal_id, 20).await;
+        // Read any optimized output
+        let output = self.state.get_optimized_output(terminal_id, 20).await;
         
         if output.is_empty() {
             Ok(format!("Sent '{}' to terminal", key))
         } else {
-            Ok(format!("Sent '{}'. Output:\n{}", key, output.join("\n")))
+            Ok(format!("Sent '{}'. Output:\n{}", key, output))
         }
     }
 }
@@ -364,7 +375,7 @@ impl Tool for RequestUserInputTool {
 
                 // Wait for output
                 tokio::time::sleep(Duration::from_millis(500)).await;
-                let output = self.state.get_recent_output(terminal_id, 20).await;
+                let output = self.state.get_optimized_output(terminal_id, 20).await;
                 
                 if is_password {
                     // Don't reveal anything about the password
@@ -373,7 +384,7 @@ impl Tool for RequestUserInputTool {
                     if output.is_empty() {
                         Ok("Input sent successfully.".to_string())
                     } else {
-                        Ok(format!("Input sent. Output:\n{}", output.join("\n")))
+                        Ok(format!("Input sent. Output:\n{}", output))
                     }
                 }
             }
@@ -409,7 +420,7 @@ impl Tool for ReadOutputTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "read_terminal_output".to_string(),
-            description: "Read the recent output from the terminal. Use this to see the results of commands you've executed or to understand the current state of the terminal.".to_string(),
+            description: "Read the recent output from the terminal. Output is automatically cleaned (ANSI codes stripped, progress bars simplified) to reduce noise. Use this to see the results of commands you've executed or to understand the current state of the terminal.".to_string(),
             parameters: ToolParameters::new()
                 .with_property(
                     "lines",
@@ -428,12 +439,12 @@ impl Tool for ReadOutputTool {
             .map(|v| v.min(500) as usize)
             .unwrap_or(50);
 
-        let output = self.state.get_recent_output(terminal_id, lines).await;
+        let output = self.state.get_optimized_output(terminal_id, lines).await;
         
         if output.is_empty() {
             Ok("No recent output available".to_string())
         } else {
-            Ok(output.join("\n"))
+            Ok(output)
         }
     }
 }
@@ -490,13 +501,13 @@ impl Tool for WaitSecondsTool {
         
         tokio::time::sleep(Duration::from_secs(seconds)).await;
 
-        // Get recent output after waiting
-        let output = self.state.get_recent_output(terminal_id, 100).await;
+        // Get optimized recent output after waiting
+        let output = self.state.get_optimized_output(terminal_id, 100).await;
         
         if output.is_empty() {
             Ok(format!("Waited {} seconds. No new output.", seconds))
         } else {
-            Ok(format!("Waited {} seconds. Recent output:\n{}", seconds, output.join("\n")))
+            Ok(format!("Waited {} seconds. Recent output:\n{}", seconds, output))
         }
     }
 }
@@ -674,8 +685,8 @@ impl Tool for ListFilesTool {
         // Wait for output
         tokio::time::sleep(Duration::from_millis(1000)).await;
 
-        let output = self.state.get_recent_output(terminal_id, 100).await;
-        Ok(output.join("\n"))
+        let output = self.state.get_optimized_output(terminal_id, 100).await;
+        Ok(output)
     }
 }
 
@@ -739,8 +750,98 @@ impl Tool for ReadFileTool {
         // Wait for output
         tokio::time::sleep(Duration::from_millis(1000)).await;
 
-        let output = self.state.get_recent_output(terminal_id, 500).await;
-        Ok(output.join("\n"))
+        let output = self.state.get_optimized_output(terminal_id, 500).await;
+        Ok(output)
+    }
+}
+
+// ============================================================================
+// Render UI Component Tool
+// ============================================================================
+
+/// Tool for rendering interactive UI components in the chat
+pub struct RenderUITool;
+
+impl RenderUITool {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[async_trait]
+impl Tool for RenderUITool {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "render_ui".to_string(),
+            description: r#"Render an interactive UI component in the chat. REQUIRED for any tabular data - never use markdown tables. You can call this multiple times in a response to show multiple visualizations with text between them.
+
+Available component types:
+- table: Data table - ALWAYS USE THIS FOR TABULAR DATA, never markdown tables
+- bar-chart: Horizontal bar chart for comparing values
+- pie-chart: Pie/donut chart for showing proportions  
+- progress: Progress bars for showing completion
+- metric: Key-value metrics with optional trends
+- alert: Info/warning/error/success alerts
+
+IMPORTANT: Do NOT use grey colors - they blend with the dark background. Use vibrant colors like blue, green, orange, red, purple, teal, pink, yellow. If you don't specify colors, good defaults will be used."#.to_string(),
+            parameters: ToolParameters::new()
+                .with_property(
+                    "type",
+                    ParameterSchema::string_with_desc("Component type: 'table', 'bar-chart', 'pie-chart', 'progress', 'metric', or 'alert'"),
+                    true,
+                )
+                .with_property(
+                    "data",
+                    ParameterSchema::object().with_description(r#"Component data. Structure depends on type:
+- table: {headers: string[], rows: string[][]} - USE THIS FOR ANY TABULAR DATA
+- bar-chart/pie-chart: Array of {label, value, color?} - avoid grey colors!
+- progress: Array of {label, value, max, color?}
+- metric: Array of {label, value, unit?, trend?: 'up'|'down'|'neutral', change?}
+- alert: {type: 'info'|'warning'|'error'|'success', title?, message}"#),
+                    true,
+                )
+                .with_property(
+                    "title",
+                    ParameterSchema::string_with_desc("Optional title for the component"),
+                    false,
+                ),
+        }
+    }
+
+    async fn execute(&self, args: Value, _ctx: &ToolContext) -> ToolResult {
+        let component_type = args.get("type")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ToolError::InvalidArguments("Missing 'type' argument".to_string()))?;
+
+        let data = args.get("data")
+            .ok_or_else(|| ToolError::InvalidArguments("Missing 'data' argument".to_string()))?;
+
+        let title = args.get("title").and_then(|v| v.as_str());
+
+        // Validate component type
+        let valid_types = ["bar-chart", "pie-chart", "progress", "table", "metric", "alert", "code"];
+        if !valid_types.contains(&component_type) {
+            return Err(ToolError::InvalidArguments(format!(
+                "Invalid component type '{}'. Valid types: {:?}",
+                component_type, valid_types
+            )));
+        }
+
+        // Build the component JSON
+        let mut component = serde_json::json!({
+            "type": component_type,
+            "data": data
+        });
+
+        if let Some(t) = title {
+            component["title"] = serde_json::Value::String(t.to_string());
+        }
+
+        // Return as a special hana-ui code block that the frontend will parse
+        let json_str = serde_json::to_string_pretty(&component)
+            .map_err(|e| ToolError::ExecutionFailed(format!("Failed to serialize component: {}", e)))?;
+
+        Ok(format!("```hana-ui\n{}\n```", json_str))
     }
 }
 
@@ -764,5 +865,6 @@ pub fn create_terminal_tools(
         Arc::new(ListFilesTool::new(executor.clone(), state.clone())),
         Arc::new(ReadFileTool::new(executor.clone(), state.clone())),
         Arc::new(RequestUserInputTool::new(state.clone(), app_handle, executor.clone())),
+        Arc::new(RenderUITool::new()),
     ]
 }

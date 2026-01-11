@@ -192,6 +192,18 @@ impl ParameterSchema {
         }
     }
 
+    pub fn object() -> Self {
+        Self {
+            param_type: "object".to_string(),
+            description: None,
+            enum_values: None,
+            items: None,
+            properties: None,
+            required: None,
+            default: None,
+        }
+    }
+
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self

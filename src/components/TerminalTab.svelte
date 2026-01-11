@@ -14,9 +14,11 @@
     type SSHEvent,
   } from "../lib/ssh-service";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import Input from "./ui/Input.svelte";
   import Button from "./ui/Button.svelte";
+  import Logo from "./ui/Logo.svelte";
 
   interface Props {
     tab: Tab;
@@ -29,10 +31,15 @@
   let terminal: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
   let unlistenSSH: UnlistenFn | null = null;
+  let unlistenAgent: UnlistenFn | null = null;
 
   // Password input state
   let password = $state("");
   let connectionError = $state<string | null>(null);
+  
+  // AI execution state for glow effect
+  let isAIExecuting = $state(false);
+  let aiExecutingTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Initialize xterm.js terminal when component mounts and connection is established
@@ -45,6 +52,36 @@
 
     // Listen to SSH events
     unlistenSSH = await listenToSSHEvents(handleSSHEvent);
+    
+    // Listen to agent events for glow effect
+    unlistenAgent = await listen<any>("agent-event", (event) => {
+      const payload = event.payload;
+      // The event is nested inside payload.event, and event type is in payload.event.event
+      const agentEvent = payload.event;
+      const eventType = agentEvent?.event || Object.keys(agentEvent || {})[0];
+      const toolName = agentEvent?.tool_name || "";
+      
+      // Check if this is for our terminal (terminalId is camelCase from Rust serde)
+      const eventTerminalId = payload.terminalId;
+      if (eventTerminalId && eventTerminalId !== tab.internalState?.terminalId) return;
+      
+      if (eventType === "tool_call_start" && 
+          (toolName.includes("execute") || toolName.includes("send_key"))) {
+        // AI is executing a command - turn on glow immediately
+        if (aiExecutingTimeout) {
+          clearTimeout(aiExecutingTimeout);
+          aiExecutingTimeout = null;
+        }
+        isAIExecuting = true;
+      } else if (eventType === "text_delta" || eventType === "run_complete" || eventType === "run_error") {
+        // Model is responding or run finished - turn off glow immediately
+        if (aiExecutingTimeout) {
+          clearTimeout(aiExecutingTimeout);
+          aiExecutingTimeout = null;
+        }
+        isAIExecuting = false;
+      }
+    });
   });
 
   /**
@@ -56,6 +93,12 @@
     }
     if (unlistenSSH) {
       unlistenSSH();
+    }
+    if (unlistenAgent) {
+      unlistenAgent();
+    }
+    if (aiExecutingTimeout) {
+      clearTimeout(aiExecutingTimeout);
     }
 
     // Clean up SSH connection if exists
@@ -356,28 +399,32 @@
     </div>
   {:else if tab.internalState?.currentView === "terminal"}
     <!-- Terminal view -->
-    <div class="h-full flex flex-col bg-background">
-      <!-- Terminal header -->
-      <div
-        class="flex items-center justify-between px-4 py-2 bg-secondary/30 border-b border-border"
+    <div class="h-full flex flex-col bg-[#1f1f1f] relative overflow-hidden">
+      <!-- AI control indicator popup -->
+      <div 
+        class="absolute top-3 left-1/2 -translate-x-1/2 z-50 transition-all duration-300"
+        class:opacity-100={isAIExecuting}
+        class:opacity-0={!isAIExecuting}
+        class:translate-y-0={isAIExecuting}
+        class:-translate-y-4={!isAIExecuting}
+        class:pointer-events-none={!isAIExecuting}
       >
-        <div class="flex items-center gap-3">
-          <div
-            class="w-2 h-2 rounded-full {tab.internalState.isConnected
-              ? 'bg-green-400'
-              : 'bg-red-400'}"
-          ></div>
-          <span class="text-foreground text-sm font-medium">
-            {tab.internalState.username}@{tab.internalState.hostname}{tab.internalState
-              .port !== 22
-              ? `:${tab.internalState.port}`
-              : ""}
-          </span>
+        <div class="flex items-center gap-2 px-3 py-1.5 bg-blue-500/20 backdrop-blur-sm border border-blue-500/30 rounded-full">
+          <Logo class="size-4" foreground="hsl(217 91% 70%)" />
+          <span class="text-xs text-blue-300 font-medium">Hana is controlling the terminal</span>
         </div>
       </div>
-
-      <!-- Terminal content -->
-      <div bind:this={terminalElement} class="flex-1 overflow-hidden"></div>
+      
+      <!-- Terminal content with padding -->
+      <div bind:this={terminalElement} class="flex-1 overflow-hidden p-3"></div>
+      
+      <!-- AI execution glow overlay (on top) -->
+      <div 
+        class="absolute inset-0 pointer-events-none transition-opacity duration-200 z-40"
+        class:opacity-100={isAIExecuting}
+        class:opacity-0={!isAIExecuting}
+        style="box-shadow: inset 0 0 40px 8px hsl(217 91% 60% / 0.25), inset 0 0 80px 15px hsl(217 91% 60% / 0.15), inset 0 0 120px 25px hsl(217 91% 60% / 0.08);"
+      ></div>
     </div>
   {/if}
 </div>

@@ -15,6 +15,12 @@ export interface AIConfig {
     maxTokens: number;
 }
 
+export interface AIAvailability {
+    available: boolean;
+    reason: string | null;
+    usingHanaApi: boolean;
+}
+
 export interface SendMessageRequest {
     terminalId: string;
     message: string;
@@ -64,6 +70,13 @@ export async function getAIConfig(): Promise<AIConfig> {
  */
 export async function setAIConfig(config: AIConfig): Promise<void> {
     await invoke('set_ai_config', { config });
+}
+
+/**
+ * Check if AI is available (user authenticated for Hana API, or has API key for BYOK)
+ */
+export async function checkAIAvailable(): Promise<AIAvailability> {
+    return await invoke<AIAvailability>('check_ai_available');
 }
 
 /**

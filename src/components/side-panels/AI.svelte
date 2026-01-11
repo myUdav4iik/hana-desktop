@@ -1,24 +1,79 @@
 <script lang="ts">
-	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock } from "@lucide/svelte";
+	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square } from "@lucide/svelte";
 	import Button from "../ui/Button.svelte";
 	import Input from "../ui/Input.svelte";
 	import Logo from "../ui/Logo.svelte";
 	import Dialog from "../ui/Dialog.svelte";
-	import { tick, onDestroy } from "svelte";
+	import GenerativeUIRenderer from "../generative-ui/GenerativeUIRenderer.svelte";
+	import { tick, onDestroy, onMount } from "svelte";
 	import { tabsState } from "../../states/tabs.svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 	import { marked } from "marked";
+	import katex from "katex";
+	import { checkAIAvailable, type AIAvailability } from "../../lib/agent-service";
 
-	// Configure marked for safe rendering
+	// Configure marked for safe rendering with KaTeX math support
 	marked.setOptions({
 		gfm: true,
 		breaks: true,
 	});
 
-	function renderMarkdown(content: string): string {
-		return marked.parse(content) as string;
+	// Render KaTeX math expressions
+	function renderMath(content: string): string {
+		// Handle display math: $$...$$ 
+		content = content.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => {
+			try {
+				return `<div class="katex-display-wrapper">${katex.renderToString(math.trim(), { displayMode: true, throwOnError: false })}</div>`;
+			} catch {
+				return `$$${math}$$`;
+			}
+		});
+		
+		// Handle display math: \[...\] (need to match the actual backslash-bracket)
+		content = content.replace(/\\\[([\s\S]*?)\\\]/g, (_, math) => {
+			try {
+				return `<div class="katex-display-wrapper">${katex.renderToString(math.trim(), { displayMode: true, throwOnError: false })}</div>`;
+			} catch {
+				return `\\[${math}\\]`;
+			}
+		});
+		
+		// Handle inline math: \(...\)
+		content = content.replace(/\\\(([\s\S]*?)\\\)/g, (_, math) => {
+			try {
+				return katex.renderToString(math.trim(), { displayMode: false, throwOnError: false });
+			} catch {
+				return `\\(${math}\\)`;
+			}
+		});
+		
+		// Handle inline math: $...$ (but not $$, and be careful with currency)
+		// Only match $ that looks like math (has letters, numbers, operators inside)
+		content = content.replace(/(?<!\$|\\)\$(?!\$)([^$\n]+?)\$(?!\$)/g, (match, math) => {
+			// Skip if it looks like currency (just a number)
+			if (/^\s*[\d,.]+\s*$/.test(math)) {
+				return match;
+			}
+			try {
+				return katex.renderToString(math.trim(), { displayMode: false, throwOnError: false });
+			} catch {
+				return match;
+			}
+		});
+		
+		return content;
 	}
+
+	function renderMarkdown(content: string): string {
+		// First render math, then markdown
+		const withMath = renderMath(content);
+		return marked.parse(withMath) as string;
+	}
+
+	// AI availability state
+	let aiAvailability = $state<AIAvailability | null>(null);
+	let checkingAvailability = $state(true);
 
 	// Terminal selection state
 	let selectedTerminalTabId = $state<string | null>(null);
@@ -110,6 +165,48 @@
 	let sessionActive = $state(false);
 	let currentStreamingContent = $state("");
 	let agentStatus = $state<"thinking" | "executing" | "reading" | "waiting" | "input" | null>(null);
+	
+	// Debounced status - only updates after status is stable for a short time
+	// This prevents animation flickering on quick status changes (e.g., executing → thinking → executing)
+	let stableStatus = $state<string>("Thinking");
+	let statusAnimationKey = $state(0);
+	let statusDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+	
+	// Get the raw status text
+	function getStatusText(status: typeof agentStatus): string {
+		if (status === "executing" || status === "reading") return "Executing commands";
+		if (status === "waiting") return "Waiting";
+		if (status === "input") return "Waiting for input";
+		return "Thinking";
+	}
+	
+	// Debounce status changes to avoid animation flicker
+	$effect(() => {
+		const newStatus = getStatusText(agentStatus);
+		
+		if (statusDebounceTimer) {
+			clearTimeout(statusDebounceTimer);
+		}
+		
+		if (newStatus === stableStatus) {
+			// Same status, no change needed
+			return;
+		}
+		
+		// Delay status change slightly to filter out quick flickers
+		statusDebounceTimer = setTimeout(() => {
+			if (getStatusText(agentStatus) === newStatus && newStatus !== stableStatus) {
+				stableStatus = newStatus;
+				statusAnimationKey++;
+			}
+		}, 80); // 80ms debounce
+		
+		return () => {
+			if (statusDebounceTimer) {
+				clearTimeout(statusDebounceTimer);
+			}
+		};
+	});
 	let eventUnlisten: UnlistenFn | null = null;
 
 	// User input modal state
@@ -118,6 +215,36 @@
 	let inputModalValue = $state("");
 	let inputModalIsPassword = $state(false);
 	let inputModalRequestId = $state<string | null>(null);
+
+	// Stop/cancel state - when true, ignore incoming events
+	let isStopping = $state(false);
+	let currentRunId = $state<string | null>(null);
+	
+	// Track processed run IDs to prevent duplicate messages
+	let processedRunIds = $state<Set<string>>(new Set());
+	
+	// Accumulate render_ui results during a run
+	let pendingUIComponents = $state<string[]>([]);
+
+	// Check AI availability on mount
+	onMount(async () => {
+		await refreshAIAvailability();
+	});
+
+	async function refreshAIAvailability() {
+		checkingAvailability = true;
+		try {
+			aiAvailability = await checkAIAvailable();
+		} catch (error) {
+			console.error("Failed to check AI availability:", error);
+			aiAvailability = {
+				available: false,
+				reason: "Failed to check AI availability",
+				usingHanaApi: true,
+			};
+		}
+		checkingAvailability = false;
+	}
 
 	function scrollToBottom() {
 		if (chatContainer) {
@@ -135,6 +262,9 @@
 		
 		// Only proceed if selection actually changed
 		if (tabId === activeSessionTerminalId) return;
+		
+		// Check AI availability first
+		if (!aiAvailability?.available) return;
 		
 		const terminal = tabId ? tabsState.getTerminalInfo(tabId) : null;
 		
@@ -246,17 +376,26 @@
 
 	function handleAgentEvent(event: any) {
 		console.log("[AI] handleAgentEvent called with:", event);
+		
+		// If we're stopping, ignore all events except run_complete/run_error
 		const eventType = event.event || Object.keys(event)[0];
+		if (isStopping && eventType !== "run_complete" && eventType !== "run_error") {
+			console.log("[AI] Ignoring event due to stop request");
+			return;
+		}
+		
 		console.log("[AI] Event type:", eventType);
 		
 		switch (eventType) {
 			case "run_start":
 				console.log("[AI] Run started");
+				currentRunId = event.run_id || null;
 				agentStatus = "thinking";
+				pendingUIComponents = []; // Reset UI components for new run
 				break;
 			
 			case "text_delta":
-				// Don't show intermediate streaming - wait for final output
+				// Text is being generated - switch back to thinking (composing response)
 				console.log("[AI] Text delta (not displayed)");
 				agentStatus = "thinking";
 				break;
@@ -264,7 +403,9 @@
 			case "tool_call_start":
 				// Update status based on tool being called
 				const toolName = event.tool_name || "";
-				if (toolName.includes("execute") || toolName.includes("send_key")) {
+				if (toolName === "render_ui") {
+					// render_ui doesn't change status - it's quick
+				} else if (toolName.includes("execute") || toolName.includes("send_key")) {
 					agentStatus = "executing";
 				} else if (toolName.includes("read") || toolName.includes("list")) {
 					agentStatus = "reading";
@@ -277,22 +418,67 @@
 				break;
 			
 			case "tool_call_complete":
+				// Don't change status here - stay in current state until text_delta
+				console.log("[AI] Tool call complete (hidden from chat):", eventType);
+				break;
+				
 			case "tool_result":
-				// After tool completes, go back to thinking
-				agentStatus = "thinking";
-				console.log("[AI] Tool event (hidden from chat):", eventType);
+				// Check if this is a render_ui result (contains hana-ui block)
+				const resultStr = event.result || "";
+				if (resultStr.includes("```hana-ui")) {
+					console.log("[AI] Captured render_ui result");
+					pendingUIComponents = [...pendingUIComponents, resultStr];
+				}
+				// Don't change status - stay in current state until text_delta
+				console.log("[AI] Tool result:", eventType);
 				break;
 			
 			case "run_complete":
-				console.log("[AI] Run complete, output:", event.output);
+				const runId = currentRunId || 'unknown';
+				console.log("[AI] Run complete, runId:", runId, "output length:", event.output?.length);
+				
+				// Prevent duplicate processing of the same run
+				if (processedRunIds.has(runId)) {
+					console.log("[AI] Skipping duplicate run_complete for:", runId);
+					return;
+				}
+				processedRunIds = new Set([...processedRunIds, runId]);
+				
+				// Keep only last 10 run IDs to prevent memory leak
+				if (processedRunIds.size > 10) {
+					const arr = [...processedRunIds];
+					processedRunIds = new Set(arr.slice(-10));
+				}
+				
+				console.log("[AI] Pending UI components:", pendingUIComponents.length);
+				
+				// Combine UI components with output
+				let finalOutput = event.output || "";
+				
+				// If we have UI components, strip markdown tables from the text output
+				// (the model sometimes duplicates data as markdown even when it used render_ui)
+				if (pendingUIComponents.length > 0 && finalOutput) {
+					// Remove markdown tables (lines starting with | and header separators)
+					finalOutput = finalOutput.replace(/^\|.*\|$/gm, '').replace(/^\s*[-|:]+\s*$/gm, '');
+					// Clean up multiple empty lines
+					finalOutput = finalOutput.replace(/\n{3,}/g, '\n\n').trim();
+				}
+				
+				if (pendingUIComponents.length > 0) {
+					// Prepend UI components to the output
+					const uiContent = pendingUIComponents.join("\n\n");
+					finalOutput = uiContent + (finalOutput ? "\n\n" + finalOutput : "");
+				}
+				
 				// Remove the streaming placeholder and show final output
 				updateMessages(msgs => {
 					const filtered = msgs.filter(m => !m.isStreaming);
-					if (event.output) {
+					// Only add output if we weren't stopping
+					if (finalOutput && !isStopping) {
 						filtered.push({
 							id: generateId(),
 							role: "assistant",
-							content: event.output,
+							content: finalOutput,
 							isStreaming: false
 						});
 					}
@@ -300,34 +486,54 @@
 				});
 				isTyping = false;
 				agentStatus = null;
+				isStopping = false;
+				currentRunId = null;
+				pendingUIComponents = []; // Clear for next run
 				tick().then(scrollToBottom);
 				break;
 			
 			case "run_error":
 				console.log("[AI] Run error:", event.error);
-				// Remove any streaming message and add error
-				const errorStr = String(event.error || "").toLowerCase();
-				let errorMessage = event.error;
-				if (errorStr.includes("connection refused") || errorStr.includes("failed to connect") || errorStr.includes("network")) {
-					errorMessage = "AI service is currently unavailable. Please try again later.";
-				} else if (errorStr.includes("api error") || errorStr.includes("500") || errorStr.includes("502") || errorStr.includes("503")) {
-					errorMessage = "AI service is experiencing issues. Please try again in a moment.";
-				} else if (errorStr.includes("rate limit") || errorStr.includes("429")) {
-					errorMessage = "Rate limit exceeded. Please wait a moment before trying again.";
-				}
-				
-				updateMessages(msgs => {
-					const filtered = msgs.filter(m => !m.isStreaming);
-					filtered.push({
-						id: generateId(),
-						role: "assistant",
-						content: `Error: ${errorMessage}`,
-						isError: true,
+				// Remove any streaming message and add error (unless we stopped it)
+				if (!isStopping) {
+					const errorStr = String(event.error || "").toLowerCase();
+					let errorMessage = event.error;
+					let isQuotaError = false;
+					
+					if (errorStr.includes("quota_exceeded") || errorStr.includes("daily token quota")) {
+						// Extract reset time if available
+						const match = String(event.error).match(/(\d+\/\d+)\s*tokens/i);
+						const usage = match ? match[1] : null;
+						errorMessage = `Daily token quota exceeded${usage ? ` (${usage})` : ''}. Your quota resets at midnight UTC.`;
+						isQuotaError = true;
+					} else if (errorStr.includes("connection refused") || errorStr.includes("failed to connect") || errorStr.includes("network")) {
+						errorMessage = "AI service is currently unavailable. Please try again later.";
+					} else if (errorStr.includes("api error") || errorStr.includes("500") || errorStr.includes("502") || errorStr.includes("503")) {
+						errorMessage = "AI service is experiencing issues. Please try again in a moment.";
+					} else if (errorStr.includes("rate limit") || errorStr.includes("429")) {
+						errorMessage = "Rate limit exceeded. Please wait a moment before trying again.";
+					}
+					
+					updateMessages(msgs => {
+						const filtered = msgs.filter(m => !m.isStreaming);
+						filtered.push({
+							id: generateId(),
+							role: "assistant",
+							content: isQuotaError 
+								? `⚠️ ${errorMessage}\n\nTip: You can configure your own API key in settings to avoid quota limits.`
+								: `Error: ${errorMessage}`,
+							isError: true,
+						});
+						return filtered;
 					});
-					return filtered;
-				});
+				} else {
+					// Just remove the streaming message when stopped
+					updateMessages(msgs => msgs.filter(m => !m.isStreaming));
+				}
 				isTyping = false;
 				agentStatus = null;
+				isStopping = false;
+				currentRunId = null;
 				tick().then(scrollToBottom);
 				break;
 			
@@ -468,6 +674,42 @@
 		}
 	}
 
+	async function handleStop() {
+		if (!isTyping) return;
+		
+		console.log("[AI] Stop requested");
+		isStopping = true;
+		
+		// Update the streaming message to show it was stopped
+		updateMessages(msgs => {
+			const filtered = msgs.filter(m => !m.isStreaming);
+			filtered.push({
+				id: generateId(),
+				role: "assistant",
+				content: "Response stopped by user.",
+				isError: false,
+			});
+			return filtered;
+		});
+		
+		// Reset UI state immediately
+		isTyping = false;
+		agentStatus = null;
+		
+		// Clear the agent history to reset the conversation state
+		const terminalInfo = getSelectedTerminalInfo();
+		if (terminalInfo?.terminalId) {
+			try {
+				await invoke("clear_agent_history", { terminalId: terminalInfo.terminalId });
+			} catch (e) {
+				console.error("Error clearing agent history:", e);
+			}
+		}
+		
+		await tick();
+		scrollToBottom();
+	}
+
 	function selectTerminal(tabId: string) {
 		selectedTerminalTabId = tabId;
 		showTerminalDropdown = false;
@@ -479,6 +721,31 @@
 </script>
 
 <div class="flex flex-col h-full w-full bg-background/30">
+	<!-- AI Not Available Banner -->
+	{#if !checkingAvailability && !aiAvailability?.available}
+		<div class="p-4 bg-amber-500/10 border-b border-amber-500/20">
+			<div class="flex items-center gap-3">
+				<div class="size-10 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
+					<LogIn class="size-5 text-amber-500" />
+				</div>
+				<div class="flex-1">
+					<p class="text-sm font-medium text-amber-200">Sign in required</p>
+					<p class="text-xs text-amber-300/70">{aiAvailability?.reason || "Please log in to use Hana AI"}</p>
+				</div>
+				<Button 
+					variant="secondary" 
+					class="text-xs"
+					onclick={() => {
+						// Navigate to account settings
+						// This would need to be connected to your navigation system
+					}}
+				>
+					Sign In
+				</Button>
+			</div>
+		</div>
+	{/if}
+
 	<!-- Terminal Selector -->
 	<div class="border-b border-border/40 p-2">
 		<div class="relative">
@@ -561,26 +828,24 @@
 							: 'bg-primary text-primary-foreground rounded-2xl rounded-tr-sm'}"
 					>
 						{#if msg.isStreaming && !msg.content}
-							<span class="opacity-50 flex items-center gap-2">
-								{#if agentStatus === "executing"}
-									Executing command
-								{:else if agentStatus === "reading"}
-									Reading output
-								{:else if agentStatus === "waiting"}
-									Waiting
-								{:else if agentStatus === "input"}
-									Waiting for input
-								{:else}
-									Thinking
-								{/if}
-								<span class="inline-flex gap-0.5">
+							<div class="flex items-center gap-2 overflow-hidden">
+								<div class="relative h-5 flex items-center overflow-hidden">
+									{#key statusAnimationKey}
+										<span 
+											class="opacity-50 inline-flex items-center gap-2 animate-in slide-in-from-bottom-2 fade-in duration-200"
+										>
+											{stableStatus}
+										</span>
+									{/key}
+								</div>
+								<span class="inline-flex gap-0.5 opacity-50">
 									<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.3s]"></span>
 									<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.15s]"></span>
 									<span class="size-1 bg-current rounded-full animate-bounce"></span>
 								</span>
-							</span>
+							</div>
 						{:else if msg.role === 'assistant'}
-							{@html renderMarkdown(msg.content)}
+							<GenerativeUIRenderer content={msg.content} {renderMarkdown} />
 						{:else}
 							{msg.content}
 						{/if}
@@ -607,22 +872,37 @@
 	<div class="p-3 border-t border-border/40 bg-background/30 backdrop-blur-sm">
 		<div class="flex gap-2 items-center">
 			<Input
-				placeholder={isConnected ? "Ask Hana anything..." : "Select a terminal to chat..."}
+				placeholder={!aiAvailability?.available ? "Sign in to use AI..." : isConnected ? "Ask Hana anything..." : "Select a terminal to chat..."}
 				bind:value={inputValue}
 				onkeydown={handleKeydown}
 				class="bg-secondary/50 border-transparent focus:bg-background h-10"
-				disabled={isTyping || !isConnected}
+				disabled={!isConnected || !aiAvailability?.available}
 			/>
-			<Button 
-				variant="primary" 
-				onclick={handleSubmit} 
-				class="size-10 p-0 rounded-xl shrink-0" 
-				disabled={!inputValue.trim() || isTyping || !isConnected}
-			>
-				<Send class="size-4" />
-			</Button>
+			{#if isTyping}
+				<Button 
+					variant="secondary" 
+					onclick={handleStop} 
+					class="size-10 p-0 rounded-xl shrink-0 bg-red-500/20 hover:bg-red-500/30 border-red-500/30"
+					title="Stop generation"
+				>
+					<Square class="size-4 text-red-400" />
+				</Button>
+			{:else}
+				<Button 
+					variant="primary" 
+					onclick={handleSubmit} 
+					class="size-10 p-0 rounded-xl shrink-0" 
+					disabled={!inputValue.trim() || !isConnected || !aiAvailability?.available}
+				>
+					<Send class="size-4" />
+				</Button>
+			{/if}
 		</div>
-		{#if connectedTerminals.length === 0}
+		{#if !aiAvailability?.available}
+			<p class="text-[10px] text-amber-400 mt-2 text-center">
+				Sign in to your Hana account to use AI features
+			</p>
+		{:else if connectedTerminals.length === 0}
 			<p class="text-[10px] text-muted-foreground mt-2 text-center">
 				Connect to a server to enable AI assistance
 			</p>
@@ -678,19 +958,51 @@
 {/if}
 
 <style>
-	/* Custom scrollbar */
+	/* Custom scrollbar for main chat container */
 	.chat-scrollbar::-webkit-scrollbar {
 		width: 6px;
+		height: 6px;
 	}
 	.chat-scrollbar::-webkit-scrollbar-track {
 		background: transparent;
 	}
 	.chat-scrollbar::-webkit-scrollbar-thumb {
-		background: hsl(var(--muted-foreground) / 0.2);
+		background: hsl(0 0% 50% / 0.4);
 		border-radius: 3px;
 	}
 	.chat-scrollbar::-webkit-scrollbar-thumb:hover {
-		background: hsl(var(--muted-foreground) / 0.4);
+		background: hsl(0 0% 60% / 0.6);
+	}
+
+	/* Custom scrollbar for all scrollable elements within prose/messages */
+	:global(.prose *::-webkit-scrollbar),
+	:global(.prose pre::-webkit-scrollbar),
+	:global(.prose code::-webkit-scrollbar),
+	:global(.prose table::-webkit-scrollbar) {
+		width: 6px;
+		height: 6px;
+	}
+	:global(.prose *::-webkit-scrollbar-track),
+	:global(.prose pre::-webkit-scrollbar-track),
+	:global(.prose code::-webkit-scrollbar-track),
+	:global(.prose table::-webkit-scrollbar-track) {
+		background: transparent;
+	}
+	:global(.prose *::-webkit-scrollbar-thumb),
+	:global(.prose pre::-webkit-scrollbar-thumb),
+	:global(.prose code::-webkit-scrollbar-thumb),
+	:global(.prose table::-webkit-scrollbar-thumb) {
+		background: hsl(0 0% 50% / 0.4);
+		border-radius: 3px;
+	}
+	:global(.prose *::-webkit-scrollbar-thumb:hover),
+	:global(.prose pre::-webkit-scrollbar-thumb:hover),
+	:global(.prose code::-webkit-scrollbar-thumb:hover),
+	:global(.prose table::-webkit-scrollbar-thumb:hover) {
+		background: hsl(0 0% 60% / 0.6);
+	}
+	:global(.prose *::-webkit-scrollbar-corner) {
+		background: transparent;
 	}
 
 	/* Prose styles for markdown */
@@ -759,5 +1071,35 @@
 		padding-left: 1em;
 		margin: 0.5em 0;
 		color: hsl(var(--muted-foreground));
+	}
+
+	/* KaTeX math styling */
+	:global(.katex) {
+		font-size: 1em;
+	}
+	:global(.katex-display-wrapper) {
+		margin: 0.75em 0;
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding: 0.75em 1em;
+		background: hsl(var(--secondary) / 0.3);
+		border-radius: 0.5rem;
+		border: 1px solid hsl(var(--border) / 0.3);
+	}
+	:global(.katex-display-wrapper .katex-display) {
+		margin: 0;
+		padding: 0;
+	}
+	:global(.katex-display) {
+		margin: 0.75em 0;
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding: 0.5em 0;
+	}
+	:global(.katex-display > .katex) {
+		text-align: center;
+	}
+	:global(.prose .katex) {
+		color: hsl(var(--foreground));
 	}
 </style>
