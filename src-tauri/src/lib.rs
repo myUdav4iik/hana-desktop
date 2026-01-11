@@ -134,7 +134,7 @@ fn open_default_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "windows")]
     let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Hana")
-        .inner_size(1000.0, 600.0)
+        .inner_size(1150.0, 650.0)
         .min_inner_size(700.0, 445.0)
         .resizable(true)
         .decorations(false)
@@ -143,7 +143,7 @@ fn open_default_window(app: &tauri::AppHandle) {
     #[cfg(any(windows, target_os = "linux"))]
     let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Hana")
-        .inner_size(1000.0, 600.0)
+        .inner_size(1150.0, 650.0)
         .min_inner_size(700.0, 445.0)
         .resizable(true)
         .decorations(false)
