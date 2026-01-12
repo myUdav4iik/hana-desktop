@@ -76,7 +76,7 @@
   });
 </script>
 
-<div class="absolute top-0 bottom-0 flex items-center z-50 group" style="left: {panelWidth + (sideMenuPinnedState.value ? 2 : 6)}px;">
+<div class={cn("absolute top-0 bottom-0 flex items-center z-50 group", activePanel ? "visible" : "invisible")} style="left: {panelWidth + (sideMenuPinnedState.value ? 2 : 6)}px;">
   <div
     class="w-[5px] rounded-[5px] h-18 cursor-ew-resize group-hover:bg-muted-foreground/20 active:bg-muted-foreground/40 transition-colors"
     onmousedown={startResizing}

@@ -443,6 +443,22 @@
     <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
       <div 
+        class="blur-lg absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none"
+        class:opacity-100={isAIExecuting}
+        class:opacity-0={!isAIExecuting}
+      >
+        <div 
+          class="absolute inset-0"
+          style="
+        background: conic-gradient(from 0deg, #03045eff, #023e8aff, #0077b6ff, #0096c7ff, #00b4d8ff, #48cae4ff, #90e0efff, #ade8f4ff, #caf0f8ff, #ade8f4ff, #90e0efff, #48cae4ff, #00b4d8ff, #0096c7ff, #0077b6ff, #023e8aff, #03045eff);
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        padding: 10px;
+          "
+        ></div>
+
+      </div>
+      <div 
         class="absolute top-3 left-1/2 -translate-x-1/2 z-50 transition-all duration-300"
         class:opacity-100={isAIExecuting}
         class:opacity-0={!isAIExecuting}
@@ -460,14 +476,6 @@
       <div class="flex-1 min-h-0 p-3 flex flex-col overflow-hidden">
         <div bind:this={terminalElement} class="flex-1 min-h-0 terminal-container"></div>
       </div>
-      
-      <!-- AI execution glow overlay (on top) -->
-      <div 
-        class="absolute inset-0 pointer-events-none transition-opacity duration-200 z-40 rounded-xl"
-        class:opacity-100={isAIExecuting}
-        class:opacity-0={!isAIExecuting}
-        style="box-shadow: inset 0 0 40px 8px hsl(217 91% 60% / 0.25), inset 0 0 80px 15px hsl(217 91% 60% / 0.15), inset 0 0 120px 25px hsl(217 91% 60% / 0.08);"
-      ></div>
     </div>
   {/if}
 </div>
