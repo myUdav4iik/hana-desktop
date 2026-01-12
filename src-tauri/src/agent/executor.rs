@@ -284,6 +284,22 @@ impl Agent {
             messages.push(Message::Assistant(assistant_msg));
 
             for tool_call in tool_calls {
+                // Check for cancellation BEFORE each tool execution
+                if let Some(cancel_flag) = &ctx.cancel_flag {
+                    if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        let error = "Run cancelled by user".to_string();
+                        let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                        return AgentRunResult {
+                            output: String::new(),
+                            messages,
+                            usage,
+                            run_id,
+                            success: false,
+                            error: Some(error),
+                        };
+                    }
+                }
+
                 usage.add_tool_call();
 
                 // Send tool call start event
@@ -298,6 +314,27 @@ impl Agent {
                     tool_name: tool_call.name.clone(),
                     arguments: tool_call.arguments.clone(),
                 }).await;
+
+                // Check cancellation one more time right before execution
+                if let Some(cancel_flag) = &ctx.cancel_flag {
+                    if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        let error = "Run cancelled by user".to_string();
+                        let _ = event_tx.send(AgentStreamEvent::ToolResult {
+                            tool_call_id: tool_call.id.clone(),
+                            result: error.clone(),
+                            is_error: true,
+                        }).await;
+                        let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                        return AgentRunResult {
+                            output: String::new(),
+                            messages,
+                            usage,
+                            run_id,
+                            success: false,
+                            error: Some(error),
+                        };
+                    }
+                }
 
                 let result = self.tools.execute(&tool_call, ctx).await;
                 

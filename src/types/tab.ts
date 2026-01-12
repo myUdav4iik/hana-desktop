@@ -2,7 +2,7 @@
  * Represents the internal state of a dynamic tab (e.g., terminal)
  */
 export interface TabInternalState {
-  currentView: "host-list" | "awaiting-password" | "connecting" | "terminal" | "sftp" | "local-terminal" | "serial";
+  currentView: "host-list" | "awaiting-password" | "connecting" | "terminal" | "sftp" | "local-terminal" | "serial" | "serial-terminal";
   connectedHost: string | null;
   isConnected: boolean;
   connectionId?: string;

@@ -89,20 +89,11 @@ pub async fn create_local_pty(
         // rm -> Remove-Item, clear -> Clear-Host, echo -> Write-Output
         // ps -> Get-Process, kill -> Stop-Process
         
-        // Set up additional aliases via -NoExit -Command
+        // Start with clean screen, suppress all startup noise
         cmd.args(&[
             "-NoLogo",
-            "-NoExit", 
-            "-Command",
-            // Add extra aliases that PowerShell doesn't have by default
-            "Set-Alias -Name touch -Value New-Item -ErrorAction SilentlyContinue; \
-             Set-Alias -Name grep -Value Select-String -ErrorAction SilentlyContinue; \
-             Set-Alias -Name which -Value Get-Command -ErrorAction SilentlyContinue; \
-             Set-Alias -Name head -Value { param($Path, $n=10) Get-Content $Path -Head $n } -ErrorAction SilentlyContinue; \
-             Set-Alias -Name tail -Value { param($Path, $n=10) Get-Content $Path -Tail $n } -ErrorAction SilentlyContinue; \
-             function ll { Get-ChildItem -Force @args }; \
-             function la { Get-ChildItem -Force @args }; \
-             Clear-Host"
+            "-NoProfile",
+            "-NoExit"
         ]);
     }
 

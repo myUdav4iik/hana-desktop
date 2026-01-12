@@ -4,6 +4,8 @@
   import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
   import { onMount, onDestroy } from "svelte";
+  import { slide, fade } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import {
     sendTerminalInput,
     resizeTerminal,
@@ -19,6 +21,7 @@
   import Input from "./ui/Input.svelte";
   import Button from "./ui/Button.svelte";
   import Logo from "./ui/Logo.svelte";
+  import Select from "./ui/Select.svelte";
 
   interface Props {
     tab: Tab;
@@ -48,6 +51,43 @@
   let unlistenLocalPty: UnlistenFn | null = null;
   let localPtyId: string | null = null;
 
+  // Serial terminal state
+  let unlistenSerial: UnlistenFn | null = null;
+  let unlistenSerialError: UnlistenFn | null = null;
+  let serialSessionId: string | null = null;
+  let availableSerialPorts = $state<Array<{portName: string; portType: string; manufacturer?: string; product?: string}>>([]);
+  let selectedSerialPort = $state("");
+  let selectedBaudRate = $state(115200);
+  let customBaudRate = $state("");
+  let useCustomBaudRate = $state(false);
+  let commonBaudRates = $state<number[]>([9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]);
+  
+  // Advanced serial config
+  let selectedDataBits = $state(8);
+  let dataBitsOptions = $state<number[]>([5, 6, 7, 8]);
+  let selectedStopBits = $state("1");
+  let stopBitsOptions = $state<string[]>(["1", "1.5", "2"]);
+  let selectedParity = $state("None");
+  let parityOptions = $state<string[]>(["None", "Odd", "Even"]);
+  let selectedFlowControl = $state("None");
+  let flowControlOptions = $state<string[]>(["None", "Hardware (RTS/CTS)", "Software (XON/XOFF)"]);
+  let selectedCharset = $state("UTF-8");
+  let charsetOptions = $state<string[]>(["UTF-8", "ASCII", "ISO-8859-1 (Latin-1)", "Windows-1252"]);
+  let showAdvancedOptions = $state(false);
+  let isRefreshing = $state(false);
+  let isConnecting = $state(false);
+
+  // Derived: serial port options and labels for Select component
+  let serialPortOptions = $derived(availableSerialPorts.map(p => p.portName));
+  let serialPortLabels = $derived(
+    Object.fromEntries(
+      availableSerialPorts.map(p => [
+        p.portName,
+        p.manufacturer ? `${p.portName} · ${p.manufacturer}` : p.portName
+      ])
+    )
+  );
+
   /**
    * Initialize xterm.js terminal when component mounts and connection is established
    */
@@ -60,6 +100,11 @@
     // If this is a local terminal, initialize it immediately
     if (tab.internalState?.currentView === "local-terminal") {
       await initializeLocalTerminal();
+    }
+
+    // If this is a serial terminal, load available ports
+    if (tab.internalState?.currentView === "serial") {
+      await loadSerialPorts();
     }
 
     // Listen to SSH events
@@ -137,6 +182,12 @@
     if (unlistenLocalPty) {
       unlistenLocalPty();
     }
+    if (unlistenSerial) {
+      unlistenSerial();
+    }
+    if (unlistenSerialError) {
+      unlistenSerialError();
+    }
     if (aiExecutingTimeout) {
       clearTimeout(aiExecutingTimeout);
     }
@@ -150,6 +201,15 @@
         await invoke("close_pty", { ptyId: localPtyId });
       } catch (error) {
         console.error("Error closing PTY:", error);
+      }
+    }
+
+    // Clean up serial session if exists
+    if (serialSessionId) {
+      try {
+        await invoke("close_serial_port", { sessionId: serialSessionId });
+      } catch (error) {
+        console.error("Error closing serial port:", error);
       }
     }
 
@@ -362,6 +422,251 @@
     }
 
     // Handle window resize with debounce
+    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
+    const resizeObserver = new ResizeObserver(() => {
+      if (fitAddon && terminal) {
+        if (resizeTimeout) {
+          clearTimeout(resizeTimeout);
+        }
+        resizeTimeout = setTimeout(() => {
+          fitAddon!.fit();
+          terminal!.scrollToBottom();
+        }, 50);
+      }
+    });
+    resizeObserver.observe(terminalElement);
+
+    if (terminalElement.parentElement) {
+      resizeObserver.observe(terminalElement.parentElement);
+    }
+  }
+
+  /**
+   * Load available serial ports
+   */
+  async function loadSerialPorts() {
+    try {
+      availableSerialPorts = await invoke<typeof availableSerialPorts>("list_serial_ports");
+      commonBaudRates = await invoke<number[]>("get_common_baud_rates");
+      dataBitsOptions = await invoke<number[]>("get_data_bits_options");
+      stopBitsOptions = await invoke<string[]>("get_stop_bits_options");
+      parityOptions = await invoke<string[]>("get_parity_options");
+      flowControlOptions = await invoke<string[]>("get_flow_control_options");
+      charsetOptions = await invoke<string[]>("get_charset_options");
+      if (availableSerialPorts.length > 0) {
+        selectedSerialPort = availableSerialPorts[0].portName;
+      }
+    } catch (error) {
+      console.error("Failed to load serial ports:", error);
+    }
+  }
+
+  /**
+   * Get the effective baud rate (custom or selected)
+   */
+  function getEffectiveBaudRate(): number {
+    if (useCustomBaudRate && customBaudRate) {
+      const parsed = parseInt(customBaudRate, 10);
+      return isNaN(parsed) ? selectedBaudRate : parsed;
+    }
+    return selectedBaudRate;
+  }
+
+  /**
+   * Format serial port errors into user-friendly messages
+   */
+  function formatSerialError(error: unknown): string {
+    const errorStr = String(error).replace(/^(Error:\s*)+/i, '').toLowerCase();
+    
+    // Access denied / permission errors
+    if (errorStr.includes('access') && errorStr.includes('denied') ||
+        errorStr.includes('permission denied') ||
+        errorStr.includes('permissiondenied')) {
+      return 'Access denied. The port may be in use by another application.';
+    }
+    
+    // Port busy / in use
+    if (errorStr.includes('busy') || errorStr.includes('in use') || errorStr.includes('resource busy')) {
+      return 'Port is busy. Close other applications using this port.';
+    }
+    
+    // Port not found
+    if (errorStr.includes('not found') || errorStr.includes('no such file') || errorStr.includes('nosuchfile')) {
+      return 'Port not found. The device may have been disconnected.';
+    }
+    
+    // Timeout
+    if (errorStr.includes('timeout') || errorStr.includes('timed out')) {
+      return 'Connection timed out. Check if the device is powered on.';
+    }
+    
+    // Invalid baud rate
+    if (errorStr.includes('baud') || errorStr.includes('invalid argument')) {
+      return 'Invalid configuration. Try a different baud rate.';
+    }
+    
+    // Generic fallback - clean up the original message
+    let cleanMsg = String(error).replace(/^(Error:\s*)+/i, '');
+    // Remove the "Failed to open serial port 'X':" prefix if present
+    cleanMsg = cleanMsg.replace(/Failed to open serial port '[^']+': /i, '');
+    return cleanMsg || 'Failed to connect to serial port.';
+  }
+
+  /**
+   * Connect to a serial port
+   */
+  async function connectSerial() {
+    if (!selectedSerialPort || isConnecting) return;
+
+    // Clear any previous error and set connecting state
+    connectionError = null;
+    isConnecting = true;
+
+    const effectiveBaudRate = getEffectiveBaudRate();
+
+    try {
+      // Build serial config
+      const config = {
+        portName: selectedSerialPort,
+        baudRate: effectiveBaudRate,
+        dataBits: selectedDataBits,
+        stopBits: selectedStopBits,
+        parity: selectedParity.toLowerCase(),
+        flowControl: selectedFlowControl.toLowerCase().includes("hardware") 
+          ? "hardware" 
+          : selectedFlowControl.toLowerCase().includes("software") 
+            ? "software" 
+            : "none",
+      };
+
+      // Open serial port
+      serialSessionId = await invoke<string>("open_serial_port", { config });
+
+      // Update tab state
+      onUpdateTabState(tab.id, {
+        currentView: "serial-terminal",
+        connectedHost: `${selectedSerialPort} @ ${effectiveBaudRate}`,
+        isConnected: true,
+        terminalId: serialSessionId,
+        serialPort: selectedSerialPort,
+        baudRate: effectiveBaudRate,
+      });
+
+      // Initialize terminal after state update
+      await initializeSerialTerminal();
+    } catch (error) {
+      console.error("Failed to connect to serial port:", error);
+      connectionError = formatSerialError(error);
+    } finally {
+      isConnecting = false;
+    }
+  }
+
+  /**
+   * Handle serial port disconnection (error or intentional)
+   */
+  async function handleSerialDisconnect() {
+    // Clean up terminal
+    if (terminal) {
+      terminal.dispose();
+      terminal = null;
+    }
+    if (unlistenSerial) {
+      unlistenSerial();
+      unlistenSerial = null;
+    }
+    if (unlistenSerialError) {
+      unlistenSerialError();
+      unlistenSerialError = null;
+    }
+    
+    // Try to close the serial port on backend
+    if (serialSessionId) {
+      try {
+        await invoke("close_serial_port", { sessionId: serialSessionId });
+      } catch (e) {
+        // Ignore - port may already be closed
+      }
+      serialSessionId = null;
+    }
+
+    // Reset tab state to show connection screen
+    onUpdateTabState(tab.id, {
+      currentView: "serial",
+      connectedHost: null,
+      isConnected: false,
+      terminalId: null,
+    });
+  }
+
+  /**
+   * Initialize serial terminal
+   */
+  async function initializeSerialTerminal() {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!terminalElement || terminal) return;
+
+    terminal = new Terminal({
+      cursorBlink: true,
+      fontFamily: "'JetBrains Mono', monospace",
+      fontSize: 14,
+      theme: {
+        background: "#1f1f1f",
+        foreground: "#ffffff",
+        cursor: "#ffffff",
+        cursorAccent: "#000000",
+        selectionBackground: "rgba(255, 255, 255, 0.3)",
+      },
+      allowProposedApi: true,
+    });
+
+    fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(terminalElement);
+    fitAddon.fit();
+    terminal.scrollToBottom();
+
+    // Listen to serial output events
+    unlistenSerial = await listen<{ sessionId: string; data: number[] }>(
+      "serial-output",
+      (event) => {
+        if (event.payload.sessionId === serialSessionId && terminal) {
+          const data = new Uint8Array(event.payload.data);
+          terminal.write(data);
+        }
+      }
+    );
+
+    // Listen to serial error events
+    unlistenSerialError = await listen<{ sessionId: string; error: string }>(
+      "serial-error",
+      (event) => {
+        if (event.payload.sessionId === serialSessionId) {
+          console.error("Serial error:", event.payload.error);
+          // Show error in terminal
+          if (terminal) {
+            terminal.write(`\r\n\x1b[31m[Error: ${event.payload.error}]\x1b[0m\r\n`);
+          }
+          // Update connection error state
+          connectionError = formatSerialError(event.payload.error);
+          // Clean up and go back to connection screen
+          handleSerialDisconnect();
+        }
+      }
+    );
+
+    // Handle terminal input
+    terminal.onData(async (data) => {
+      if (serialSessionId) {
+        try {
+          await invoke("write_to_serial", { sessionId: serialSessionId, data });
+        } catch (error) {
+          console.error("Error sending serial data:", error);
+        }
+      }
+    });
+
+    // Handle window resize
     let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
     const resizeObserver = new ResizeObserver(() => {
       if (fitAddon && terminal) {
@@ -644,15 +949,199 @@
     </div>
   {:else if tab.internalState?.currentView === "serial"}
     <!-- Serial connection view -->
-    <div class="h-full flex flex-col items-center justify-center p-8">
-      <div class="text-center space-y-6 max-w-md">
-        <div class="space-y-2">
-          <h2 class="text-2xl font-light text-foreground">Serial Connection</h2>
-          <p class="text-muted-foreground">
-            Serial connection support coming soon
+    <div class="h-full flex flex-col items-center justify-center p-6">
+      <div class="w-full max-w-sm space-y-4">
+        {#if availableSerialPorts.length === 0}
+          <!-- No ports state -->
+          <div class="text-center py-8" in:fade={{ duration: 150 }}>
+            <div class="size-12 rounded-full bg-muted/30 flex items-center justify-center mx-auto mb-3">
+              <svg class="size-6 text-muted-foreground/50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+              </svg>
+            </div>
+            <p class="text-sm text-muted-foreground mb-1">No serial ports detected</p>
+            <p class="text-xs text-muted-foreground/60 mb-4">Connect a device to get started</p>
+            <button
+              onclick={() => loadSerialPorts()}
+              class="text-xs text-primary hover:text-primary/80 transition-colors"
+            >
+              Refresh ports
+            </button>
+          </div>
+        {:else}
+          <!-- Port selector -->
+          <div class="space-y-2" in:fade={{ duration: 150, delay: 0 }}>
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted-foreground">Port</span>
+              <button
+                onclick={async () => {
+                  isRefreshing = true;
+                  await loadSerialPorts();
+                  setTimeout(() => isRefreshing = false, 500);
+                }}
+                class="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-muted-foreground transition-colors duration-150 cursor-pointer"
+              >
+                <svg 
+                  class="size-3 transition-transform duration-500 {isRefreshing ? 'animate-spin' : ''}"
+                  fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                Refresh
+              </button>
+            </div>
+            <Select 
+              bind:value={selectedSerialPort} 
+              options={serialPortOptions} 
+              labels={serialPortLabels}
+              size="md"
+            />
+          </div>
+
+          <!-- Baud rate -->
+          <div class="space-y-2" in:fade={{ duration: 150, delay: 50 }}>
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted-foreground">Baud Rate</span>
+              <label class="flex items-center gap-1.5 text-[10px] text-muted-foreground/60 cursor-pointer select-none group">
+                <div class="relative">
+                  <input
+                    type="checkbox"
+                    bind:checked={useCustomBaudRate}
+                    class="peer sr-only"
+                  />
+                  <div class="size-3.5 rounded border border-border/50 bg-transparent peer-checked:bg-primary peer-checked:border-primary transition-all duration-150 flex items-center justify-center">
+                    <svg class="size-2.5 text-primary-foreground opacity-0 peer-checked:opacity-100 transition-opacity duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </div>
+                </div>
+                <span class="group-hover:text-muted-foreground transition-colors duration-150">Custom</span>
+              </label>
+            </div>
+            
+            <div class="relative overflow-hidden">
+              {#if useCustomBaudRate}
+                <div in:slide={{ duration: 200, easing: cubicOut }} out:slide={{ duration: 150, easing: cubicOut }}>
+                  <input
+                    type="number"
+                    bind:value={customBaudRate}
+                    placeholder="Custom baud rate"
+                    class="w-full h-9 px-3 text-sm bg-secondary/30 hover:bg-secondary/40 border-0 rounded-lg text-foreground focus:outline-none transition-all duration-150 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                </div>
+              {:else}
+                <div in:slide={{ duration: 200, easing: cubicOut }} out:slide={{ duration: 150, easing: cubicOut }}>
+                  <div class="flex flex-wrap gap-1.5">
+                    {#each commonBaudRates as rate}
+                      <button
+                        onclick={() => selectedBaudRate = rate}
+                        class="px-2.5 py-1.5 text-xs rounded-md transition-all duration-150 {selectedBaudRate === rate 
+                          ? 'bg-primary text-primary-foreground shadow-sm' 
+                          : 'bg-secondary/30 text-muted-foreground hover:text-foreground hover:bg-secondary/50'}"
+                      >
+                        {rate >= 1000 ? `${rate / 1000}k` : rate}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          </div>
+
+          <!-- Advanced toggle -->
+          <button
+            onclick={() => showAdvancedOptions = !showAdvancedOptions}
+            class="flex items-center gap-1.5 text-xs text-muted-foreground/60 hover:text-muted-foreground transition-colors duration-150 cursor-pointer"
+            in:fade={{ duration: 150, delay: 100 }}
+          >
+            <svg 
+              class="size-3 transition-transform duration-200 ease-out {showAdvancedOptions ? 'rotate-90' : ''}" 
+              fill="none" stroke="currentColor" viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+            Advanced settings
+          </button>
+
+          <!-- Advanced options -->
+          {#if showAdvancedOptions}
+            <div 
+              class="grid grid-cols-2 gap-2.5 -mt-1 origin-top"
+              in:slide={{ duration: 200, easing: cubicOut }}
+              out:slide={{ duration: 150, easing: cubicOut }}
+            >
+              <div class="space-y-1">
+                <span class="text-[10px] text-muted-foreground/50 uppercase tracking-wider">Data Bits</span>
+                <Select bind:value={selectedDataBits} options={dataBitsOptions} />
+              </div>
+              <div class="space-y-1">
+                <span class="text-[10px] text-muted-foreground/50 uppercase tracking-wider">Stop Bits</span>
+                <Select bind:value={selectedStopBits} options={stopBitsOptions} />
+              </div>
+              <div class="space-y-1">
+                <span class="text-[10px] text-muted-foreground/50 uppercase tracking-wider">Parity</span>
+                <Select bind:value={selectedParity} options={parityOptions} />
+              </div>
+              <div class="space-y-1">
+                <span class="text-[10px] text-muted-foreground/50 uppercase tracking-wider">Flow Control</span>
+                <Select bind:value={selectedFlowControl} options={flowControlOptions} />
+              </div>
+              <div class="col-span-2 space-y-1">
+                <span class="text-[10px] text-muted-foreground/50 uppercase tracking-wider">Encoding</span>
+                <Select bind:value={selectedCharset} options={charsetOptions} />
+              </div>
+            </div>
+          {/if}
+
+          <!-- Connection error -->
+          {#if connectionError}
+            <div 
+              class="flex items-start gap-2 px-3 py-2.5 text-xs text-red-400 bg-red-500/10 rounded-lg"
+              in:slide={{ duration: 150, easing: cubicOut }}
+              out:fade={{ duration: 100 }}
+            >
+              <svg class="size-3.5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span class="break-words">{connectionError}</span>
+            </div>
+          {/if}
+
+          <!-- Connect button -->
+          <button
+            onclick={connectSerial}
+            disabled={!selectedSerialPort || isConnecting}
+            class="w-full h-9 flex items-center justify-center gap-2 bg-primary hover:bg-primary/90 active:scale-[0.98] disabled:bg-primary/30 disabled:cursor-not-allowed disabled:active:scale-100 rounded-lg text-sm text-primary-foreground font-medium transition-all duration-150"
+            in:fade={{ duration: 150, delay: 150 }}
+          >
+            {#if isConnecting}
+              <svg class="size-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              Connecting...
+            {:else}
+              Connect
+            {/if}
+          </button>
+
+          <!-- Config summary -->
+          <p 
+            class="text-center text-[10px] text-muted-foreground/50 transition-opacity duration-150"
+            in:fade={{ duration: 150, delay: 200 }}
+          >
+            {useCustomBaudRate && customBaudRate ? customBaudRate : selectedBaudRate} · {selectedDataBits}-{selectedParity.charAt(0)}-{selectedStopBits}{selectedFlowControl !== "None" ? ` · ${selectedFlowControl.includes("Hardware") ? "HW" : "SW"}` : ""}
           </p>
-        </div>
+        {/if}
       </div>
+    </div>
+  {:else if tab.internalState?.currentView === "serial-terminal"}
+    <!-- Serial terminal view -->
+    <div class="h-full flex flex-col relative">
+      <div
+        class="flex-1 overflow-hidden p-3"
+        bind:this={terminalElement}
+      ></div>
     </div>
   {/if}
 </div>

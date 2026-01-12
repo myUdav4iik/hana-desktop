@@ -15,3 +15,6 @@ pub use agent_commands::*;
 
 pub mod pty_commands;
 pub use pty_commands::*;
+
+pub mod serial_commands;
+pub use serial_commands::*;

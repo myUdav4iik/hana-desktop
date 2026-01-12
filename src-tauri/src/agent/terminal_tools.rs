@@ -204,6 +204,13 @@ impl Tool for ExecuteCommandTool {
     }
 
     async fn execute(&self, args: Value, ctx: &ToolContext) -> ToolResult {
+        // Check for cancellation before executing
+        if let Some(cancel_flag) = &ctx.cancel_flag {
+            if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+            }
+        }
+        
         let terminal_id = ctx.terminal_id.as_ref()
             .ok_or_else(|| ToolError::ExecutionFailed("No terminal ID in context".to_string()))?;
         
@@ -224,8 +231,24 @@ impl Tool for ExecuteCommandTool {
         executor(terminal_id_owned, command_with_newline).await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to execute command: {}", e)))?;
 
+        // Check for cancellation after command was sent, before waiting
+        if let Some(cancel_flag) = &ctx.cancel_flag {
+            if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+            }
+        }
+
         // Wait for initial output (2 seconds to allow slow devices to respond)
-        tokio::time::sleep(Duration::from_millis(2000)).await;
+        // Use smaller intervals to allow cancellation check
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // Check for cancellation during wait
+            if let Some(cancel_flag) = &ctx.cancel_flag {
+                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+                }
+            }
+        }
 
         // Read optimized output that's arrived SINCE we started the command
         let output = self.state.get_optimized_output_since_command_start(terminal_id).await;
@@ -283,6 +306,13 @@ impl Tool for SendKeyTool {
     }
 
     async fn execute(&self, args: Value, ctx: &ToolContext) -> ToolResult {
+        // Check for cancellation before executing
+        if let Some(cancel_flag) = &ctx.cancel_flag {
+            if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+            }
+        }
+        
         let terminal_id = ctx.terminal_id.as_ref()
             .ok_or_else(|| ToolError::ExecutionFailed("No terminal ID in context".to_string()))?;
         
@@ -312,8 +342,15 @@ impl Tool for SendKeyTool {
         executor(terminal_id.clone(), bytes).await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to send key: {}", e)))?;
 
-        // Wait briefly for response
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Wait briefly for response, checking for cancellation
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Some(cancel_flag) = &ctx.cancel_flag {
+                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+                }
+            }
+        }
 
         // Read any optimized output
         let output = self.state.get_optimized_output(terminal_id, 20).await;
@@ -710,6 +747,13 @@ impl Tool for WaitForPatternTool {
         let mut seen_output = false;
         
         loop {
+            // Check for cancellation at the start of each loop iteration
+            if let Some(cancel_flag) = &ctx.cancel_flag {
+                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(ToolError::ExecutionFailed("Cancelled by user".to_string()));
+                }
+            }
+            
             if tokio::time::Instant::now() >= deadline {
                 // On timeout, return what output we have so far for debugging
                 let recent = self.state.get_optimized_output_since_command_start(terminal_id).await;

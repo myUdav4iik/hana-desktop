@@ -933,7 +933,7 @@
 			>
 				<div class="text-center" out:fade={{ duration: 150 }}>
 					<Terminal class="size-8 text-muted-foreground/40 mx-auto mb-3" />
-					<p class="text-sm text-muted-foreground">Connect to a server to use the assistant</p>
+					<p class="text-sm text-muted-foreground">Open a terminal to use the assistant</p>
 					<p class="text-xs text-muted-foreground/60 mt-1">Select a terminal from the dropdown below</p>
 				</div>
 			</div>

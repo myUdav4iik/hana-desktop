@@ -41,6 +41,7 @@ use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
 use commands::agent_commands::AgentManagerState;
 use commands::pty_commands::{PtyManager, PtyManagerState};
+use commands::serial_commands::{SerialManager, SerialManagerState};
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -230,6 +231,10 @@ pub fn run() {
             let pty_manager = Arc::new(Mutex::new(PtyManager::new())) as PtyManagerState;
             app.manage(pty_manager.clone());
 
+            // Create Serial manager for serial port connections
+            let serial_manager = Arc::new(Mutex::new(SerialManager::new())) as SerialManagerState;
+            app.manage(serial_manager);
+
             // Create Agent manager with SSH and PTY manager references
             let agent_manager = AgentManagerState::new(ssh_manager_state, pty_manager);
             app.manage(agent_manager);
@@ -310,6 +315,16 @@ pub fn run() {
             commands::pty_commands::write_to_pty,
             commands::pty_commands::resize_pty,
             commands::pty_commands::close_pty,
+            commands::serial_commands::list_serial_ports,
+            commands::serial_commands::open_serial_port,
+            commands::serial_commands::write_to_serial,
+            commands::serial_commands::close_serial_port,
+            commands::serial_commands::get_common_baud_rates,
+            commands::serial_commands::get_data_bits_options,
+            commands::serial_commands::get_stop_bits_options,
+            commands::serial_commands::get_parity_options,
+            commands::serial_commands::get_flow_control_options,
+            commands::serial_commands::get_charset_options,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

@@ -45,5 +45,6 @@ url = "2.5"
 hex = "0.4"
 hana-vault = "2"
 regex = "1"
+serialport = "4"
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
