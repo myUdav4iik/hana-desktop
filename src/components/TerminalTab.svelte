@@ -1,14 +1,9 @@
 <script lang="ts">
   import type { Tab } from "../types/tab";
-  import { Terminal } from "@xterm/xterm";
-  import { FitAddon } from "@xterm/addon-fit";
-  import "@xterm/xterm/css/xterm.css";
+  import type { Terminal } from "@xterm/xterm";
+  import type { FitAddon } from "@xterm/addon-fit";
   import { onMount, onDestroy } from "svelte";
-  import { slide, fade } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
   import {
-    sendTerminalInput,
-    resizeTerminal,
     listenToSSHEvents,
     closeTerminalSession,
     disconnectSSH,
@@ -18,8 +13,24 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import type { UnlistenFn } from "@tauri-apps/api/event";
-  import Input from "./ui/Input.svelte";
-  import Button from "./ui/Button.svelte";
+  import {
+    initializeSSHTerminal,
+    initializeLocalTerminal,
+    initializeSerialTerminal,
+    cleanupTerminal,
+  } from "../lib/terminal-state";
+  import { formatSerialError } from "../lib/serial-utils";
+  import { fade, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  
+  // View components
+  import NoConnectionView from "./terminal-views/NoConnectionView.svelte";
+  import SSHPasswordView from "./terminal-views/SSHPasswordView.svelte";
+  import ConnectingView from "./terminal-views/ConnectingView.svelte";
+  import TerminalDisplay from "./terminal-views/TerminalDisplay.svelte";
+  import SerialConnectionView from "./terminal-views/SerialConnectionView.svelte";
+  
+  // UI components
   import Logo from "./ui/Logo.svelte";
   import Select from "./ui/Select.svelte";
 
@@ -30,39 +41,35 @@
 
   let { tab, onUpdateTabState }: Props = $props();
 
-  let terminalElement: HTMLDivElement;
+  // Terminal state
+  let terminalElement = $state<HTMLDivElement>();
   let terminal: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
+  let resizeObserver: ResizeObserver | null = null;
   let unlistenSSH: UnlistenFn | null = null;
   let unlistenAgent: UnlistenFn | null = null;
+  let unlistenLocalPty: UnlistenFn | null = null;
+  let unlistenSerial: UnlistenFn | null = null;
+  let unlistenSerialError: UnlistenFn | null = null;
 
-  // Password input state
+  // Connection state
   let password = $state("");
   let connectionError = $state<string | null>(null);
+  let localPtyId: string | null = null;
+  let serialSessionId: string | null = null;
 
   // AI execution state for glow effect
   let isAIExecuting = $state(false);
   let aiExecutingTimeout: ReturnType<typeof setTimeout> | null = null;
-
-  // Handler for agent-stopped events (stored for cleanup)
   let handleAgentStopped: ((e: Event) => void) | null = null;
 
-  // Local terminal state
-  let unlistenLocalPty: UnlistenFn | null = null;
-  let localPtyId: string | null = null;
-
   // Serial terminal state
-  let unlistenSerial: UnlistenFn | null = null;
-  let unlistenSerialError: UnlistenFn | null = null;
-  let serialSessionId: string | null = null;
   let availableSerialPorts = $state<Array<{portName: string; portType: string; manufacturer?: string; product?: string}>>([]);
   let selectedSerialPort = $state("");
   let selectedBaudRate = $state(115200);
   let customBaudRate = $state("");
   let useCustomBaudRate = $state(false);
   let commonBaudRates = $state<number[]>([9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]);
-  
-  // Advanced serial config
   let selectedDataBits = $state(8);
   let dataBitsOptions = $state<number[]>([5, 6, 7, 8]);
   let selectedStopBits = $state("1");
@@ -77,29 +84,31 @@
   let isRefreshing = $state(false);
   let isConnecting = $state(false);
 
-  // Derived: serial port options and labels for Select component
+  // Derived values for Select component
   let serialPortOptions = $derived(availableSerialPorts.map(p => p.portName));
   let serialPortLabels = $derived(
-    Object.fromEntries(
-      availableSerialPorts.map(p => [
-        p.portName,
-        p.manufacturer ? `${p.portName} · ${p.manufacturer}` : p.portName
-      ])
-    )
+    availableSerialPorts.reduce((acc, p) => {
+      const parts = [p.portName];
+      if (p.manufacturer || p.product) {
+        parts.push(`(${[p.manufacturer, p.product].filter(Boolean).join(' - ')})`);
+      }
+      acc[p.portName] = parts.join(' ');
+      return acc;
+    }, {} as Record<string, string>)
   );
 
   /**
-   * Initialize xterm.js terminal when component mounts and connection is established
+   * Initialize terminal when component mounts
    */
   onMount(async () => {
     // If we have an SSH connection, set up the terminal
-    if (tab.internalState?.isConnected && tab.internalState.connectionId) {
-      await initializeTerminal();
+    if (tab.internalState?.isConnected && tab.internalState.connectionId && terminalElement) {
+      await setupSSHTerminal();
     }
 
     // If this is a local terminal, initialize it immediately
-    if (tab.internalState?.currentView === "local-terminal") {
-      await initializeLocalTerminal();
+    if (tab.internalState?.currentView === "local-terminal" && terminalElement) {
+      await setupLocalTerminal();
     }
 
     // If this is a serial terminal, load available ports
@@ -113,17 +122,14 @@
     // Listen to agent events for glow effect
     unlistenAgent = await listen<any>("agent-event", (event) => {
       const payload = event.payload;
-      // The event is nested inside payload.event, and event type is in payload.event.event
       const agentEvent = payload.event;
       const eventType = agentEvent?.event || Object.keys(agentEvent || {})[0];
       const toolName = agentEvent?.tool_name || "";
 
-      // Check if this is for our terminal (terminalId is camelCase from Rust serde)
       const eventTerminalId = payload.terminalId;
       if (eventTerminalId && eventTerminalId !== tab.internalState?.terminalId)
         return;
 
-      // Tools that indicate active AI control (should glow)
       const activeTools = [
         "execute",
         "send_key",
@@ -135,21 +141,18 @@
       const isActiveTool = activeTools.some((t) => toolName.includes(t));
 
       if (eventType === "tool_call_start" && isActiveTool) {
-        // AI is executing or waiting - turn on glow immediately
         if (aiExecutingTimeout) {
           clearTimeout(aiExecutingTimeout);
           aiExecutingTimeout = null;
         }
         isAIExecuting = true;
       } else if (eventType === "run_complete" || eventType === "run_error") {
-        // Run finished - turn off glow immediately
         if (aiExecutingTimeout) {
           clearTimeout(aiExecutingTimeout);
           aiExecutingTimeout = null;
         }
         isAIExecuting = false;
       }
-      // Note: text_delta no longer turns off glow - only run completion does
     });
 
     // Listen for user-initiated stop events
@@ -167,35 +170,20 @@
   });
 
   /**
-   * Clean up terminal and SSH connection on component destroy
+   * Clean up terminal and connections on component destroy
    */
   onDestroy(async () => {
-    if (terminal) {
-      terminal.dispose();
-    }
-    if (unlistenSSH) {
-      unlistenSSH();
-    }
-    if (unlistenAgent) {
-      unlistenAgent();
-    }
-    if (unlistenLocalPty) {
-      unlistenLocalPty();
-    }
-    if (unlistenSerial) {
-      unlistenSerial();
-    }
-    if (unlistenSerialError) {
-      unlistenSerialError();
-    }
-    if (aiExecutingTimeout) {
-      clearTimeout(aiExecutingTimeout);
-    }
-    if (handleAgentStopped) {
-      window.removeEventListener("agent-stopped", handleAgentStopped);
-    }
+    cleanupTerminal(terminal, resizeObserver || undefined);
+    
+    if (unlistenSSH) unlistenSSH();
+    if (unlistenAgent) unlistenAgent();
+    if (unlistenLocalPty) unlistenLocalPty();
+    if (unlistenSerial) unlistenSerial();
+    if (unlistenSerialError) unlistenSerialError();
+    if (aiExecutingTimeout) clearTimeout(aiExecutingTimeout);
+    if (handleAgentStopped) window.removeEventListener("agent-stopped", handleAgentStopped);
 
-    // Clean up local PTY if exists
+    // Clean up local PTY
     if (localPtyId) {
       try {
         await invoke("close_pty", { ptyId: localPtyId });
@@ -204,7 +192,7 @@
       }
     }
 
-    // Clean up serial session if exists
+    // Clean up serial session
     if (serialSessionId) {
       try {
         await invoke("close_serial_port", { sessionId: serialSessionId });
@@ -213,7 +201,7 @@
       }
     }
 
-    // Clean up SSH connection if exists
+    // Clean up SSH connection
     if (tab.internalState?.connectionId && tab.internalState?.terminalId) {
       try {
         await closeTerminalSession(
@@ -228,217 +216,62 @@
   });
 
   /**
-   * Initialize xterm.js terminal and wire it up to SSH
+   * Setup SSH terminal using modular terminal-state
    */
-  async function initializeTerminal() {
+  async function setupSSHTerminal() {
     if (!terminalElement || terminal) return;
+    if (!tab.internalState?.connectionId || !tab.internalState?.terminalId) return;
 
-    // Create terminal instance
-    terminal = new Terminal({
-      cursorBlink: true,
-      fontFamily: "'JetBrains Mono', monospace",
-      fontSize: 14,
-      theme: {
-        background: "#161616",
-        foreground: "#ffffff",
-        cursor: "#ffffff",
-        cursorAccent: "#000000",
-        selectionBackground: "rgba(255, 255, 255, 0.3)",
-      },
-      allowProposedApi: true,
-    });
-
-    // Create fit addon
-    fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-
-    // Open terminal in the DOM
-    terminal.open(terminalElement);
-
-    // Fit terminal to container
-    fitAddon.fit();
-
-    // Scroll to bottom to ensure cursor is visible
-    terminal.scrollToBottom();
-
-    // Send initial resize to backend
-    if (tab.internalState?.connectionId && tab.internalState?.terminalId) {
-      await resizeTerminal(
-        tab.internalState.connectionId,
-        tab.internalState.terminalId,
-        terminal.cols,
-        terminal.rows
-      );
-    }
-
-    // Handle terminal input (user typing)
-    terminal.onData(async (data) => {
-      if (tab.internalState?.connectionId && tab.internalState?.terminalId) {
-        try {
-          await sendTerminalInput(
-            tab.internalState.connectionId,
-            tab.internalState.terminalId,
-            data
-          );
-        } catch (error) {
-          console.error("Error sending terminal input:", error);
-        }
-      }
-    });
-
-    // Handle terminal resize
-    terminal.onResize(async ({ cols, rows }) => {
-      if (tab.internalState?.connectionId && tab.internalState?.terminalId) {
-        try {
-          await resizeTerminal(
-            tab.internalState.connectionId,
-            tab.internalState.terminalId,
-            cols,
-            rows
-          );
-        } catch (error) {
-          console.error("Error resizing terminal:", error);
-        }
-      }
-    });
-
-    // Handle window resize with debounce for reliable fitting
-    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
-    const resizeObserver = new ResizeObserver(() => {
-      if (fitAddon && terminal) {
-        // Clear any pending resize
-        if (resizeTimeout) {
-          clearTimeout(resizeTimeout);
-        }
-        // Debounce the fit call to ensure container has settled
-        resizeTimeout = setTimeout(() => {
-          fitAddon!.fit();
-          // Scroll to bottom after resize to keep cursor visible
-          terminal!.scrollToBottom();
-        }, 50);
-      }
-    });
-    resizeObserver.observe(terminalElement);
-
-    // Also observe the parent for fullscreen changes
-    if (terminalElement.parentElement) {
-      resizeObserver.observe(terminalElement.parentElement);
-    }
+    const result = await initializeSSHTerminal(
+      terminalElement,
+      tab.internalState.connectionId,
+      tab.internalState.terminalId
+    );
+    
+    terminal = result.terminal;
+    fitAddon = result.fitAddon;
+    resizeObserver = result.resizeObserver;
   }
 
   /**
    * Initialize local terminal (PTY without SSH)
    */
-  async function initializeLocalTerminal() {
-    // Wait for DOM element to be available
-    await new Promise((resolve) => setTimeout(resolve, 50));
+  async function setupLocalTerminal() {
     if (!terminalElement || terminal) return;
 
-    // Create terminal instance
-    terminal = new Terminal({
-      cursorBlink: true,
-      fontFamily: "'JetBrains Mono', monospace",
-      fontSize: 14,
-      theme: {
-        background: "#1f1f1f",
-        foreground: "#ffffff",
-        cursor: "#ffffff",
-        cursorAccent: "#000000",
-        selectionBackground: "rgba(255, 255, 255, 0.3)",
-      },
-      allowProposedApi: true,
+    const result = await initializeLocalTerminal(terminalElement);
+    terminal = result.terminal;
+    fitAddon = result.fitAddon;
+    resizeObserver = result.resizeObserver;
+    localPtyId = result.ptyId;
+    unlistenLocalPty = result.unlisten;
+
+    // Update tab state with PTY ID for AI targeting
+    onUpdateTabState(tab.id, {
+      ...tab.internalState,
+      terminalId: localPtyId,
     });
+  }
 
-    // Create fit addon
-    fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
+  /**
+   * Setup serial terminal using modular terminal-state
+   */
+  async function setupSerialTerminal() {
+    if (!terminalElement || terminal) return;
+    if (!serialSessionId) return;
 
-    // Open terminal in the DOM
-    terminal.open(terminalElement);
-
-    // Fit terminal to container
-    fitAddon.fit();
-
-    // Scroll to bottom to ensure cursor is visible
-    terminal.scrollToBottom();
-
-    try {
-      // Create local PTY session
-      localPtyId = await invoke<string>("create_local_pty", {
-        cols: terminal.cols,
-        rows: terminal.rows,
-      });
-
-      // Update tab state with PTY ID for AI targeting
-      onUpdateTabState(tab.id, {
-        ...tab.internalState,
-        terminalId: localPtyId,
-      });
-
-      // Listen to PTY output events
-      unlistenLocalPty = await listen<{ ptyId: string; data: number[] }>(
-        "pty-output",
-        (event) => {
-          if (event.payload.ptyId === localPtyId && terminal) {
-            const data = new Uint8Array(event.payload.data);
-            terminal.write(data);
-
-            // Feed output to AI agent for tool use
-            const textOutput = new TextDecoder().decode(data);
-            invoke("feed_agent_terminal_output", {
-              terminalId: localPtyId,
-              output: textOutput,
-            }).catch(() => {
-              // Silently ignore errors - agent might not be active
-            });
-          }
-        }
-      );
-
-      // Handle terminal input (user typing)
-      terminal.onData(async (data) => {
-        if (localPtyId) {
-          try {
-            await invoke("write_to_pty", { ptyId: localPtyId, data });
-          } catch (error) {
-            console.error("Error sending PTY input:", error);
-          }
-        }
-      });
-
-      // Handle terminal resize
-      terminal.onResize(async ({ cols, rows }) => {
-        if (localPtyId) {
-          try {
-            await invoke("resize_pty", { ptyId: localPtyId, cols, rows });
-          } catch (error) {
-            console.error("Error resizing PTY:", error);
-          }
-        }
-      });
-    } catch (error) {
-      console.error("Failed to create local PTY:", error);
-      terminal.writeln(`\r\n\x1b[31mFailed to create local terminal: ${error}\x1b[0m`);
-    }
-
-    // Handle window resize with debounce
-    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
-    const resizeObserver = new ResizeObserver(() => {
-      if (fitAddon && terminal) {
-        if (resizeTimeout) {
-          clearTimeout(resizeTimeout);
-        }
-        resizeTimeout = setTimeout(() => {
-          fitAddon!.fit();
-          terminal!.scrollToBottom();
-        }, 50);
-      }
-    });
-    resizeObserver.observe(terminalElement);
-
-    if (terminalElement.parentElement) {
-      resizeObserver.observe(terminalElement.parentElement);
-    }
+    const result = await initializeSerialTerminal(terminalElement, serialSessionId);
+    terminal = result.terminal;
+    fitAddon = result.fitAddon;
+    resizeObserver = result.resizeObserver;
+    unlistenSerial = result.unlistenOutput;
+    unlistenSerialError = result.unlistenError;
+    
+    // Watch for disconnection errors
+    const originalUnlistenError = result.unlistenError;
+    unlistenSerialError = async () => {
+      await originalUnlistenError();
+    };
   }
 
   /**
@@ -473,59 +306,17 @@
   }
 
   /**
-   * Format serial port errors into user-friendly messages
-   */
-  function formatSerialError(error: unknown): string {
-    const errorStr = String(error).replace(/^(Error:\s*)+/i, '').toLowerCase();
-    
-    // Access denied / permission errors
-    if (errorStr.includes('access') && errorStr.includes('denied') ||
-        errorStr.includes('permission denied') ||
-        errorStr.includes('permissiondenied')) {
-      return 'Access denied. The port may be in use by another application.';
-    }
-    
-    // Port busy / in use
-    if (errorStr.includes('busy') || errorStr.includes('in use') || errorStr.includes('resource busy')) {
-      return 'Port is busy. Close other applications using this port.';
-    }
-    
-    // Port not found
-    if (errorStr.includes('not found') || errorStr.includes('no such file') || errorStr.includes('nosuchfile')) {
-      return 'Port not found. The device may have been disconnected.';
-    }
-    
-    // Timeout
-    if (errorStr.includes('timeout') || errorStr.includes('timed out')) {
-      return 'Connection timed out. Check if the device is powered on.';
-    }
-    
-    // Invalid baud rate
-    if (errorStr.includes('baud') || errorStr.includes('invalid argument')) {
-      return 'Invalid configuration. Try a different baud rate.';
-    }
-    
-    // Generic fallback - clean up the original message
-    let cleanMsg = String(error).replace(/^(Error:\s*)+/i, '');
-    // Remove the "Failed to open serial port 'X':" prefix if present
-    cleanMsg = cleanMsg.replace(/Failed to open serial port '[^']+': /i, '');
-    return cleanMsg || 'Failed to connect to serial port.';
-  }
-
-  /**
    * Connect to a serial port
    */
   async function connectSerial() {
     if (!selectedSerialPort || isConnecting) return;
 
-    // Clear any previous error and set connecting state
     connectionError = null;
     isConnecting = true;
 
     const effectiveBaudRate = getEffectiveBaudRate();
 
     try {
-      // Build serial config
       const config = {
         portName: selectedSerialPort,
         baudRate: effectiveBaudRate,
@@ -539,10 +330,8 @@
             : "none",
       };
 
-      // Open serial port
       serialSessionId = await invoke<string>("open_serial_port", { config });
 
-      // Update tab state
       onUpdateTabState(tab.id, {
         currentView: "serial-terminal",
         connectedHost: `${selectedSerialPort} @ ${effectiveBaudRate}`,
@@ -552,8 +341,7 @@
         baudRate: effectiveBaudRate,
       });
 
-      // Initialize terminal after state update
-      await initializeSerialTerminal();
+      await setupSerialTerminal();
     } catch (error) {
       console.error("Failed to connect to serial port:", error);
       connectionError = formatSerialError(error);
@@ -563,14 +351,12 @@
   }
 
   /**
-   * Handle serial port disconnection (error or intentional)
+   * Handle serial port disconnection
    */
   async function handleSerialDisconnect() {
-    // Clean up terminal
-    if (terminal) {
-      terminal.dispose();
-      terminal = null;
-    }
+    cleanupTerminal(terminal);
+    terminal = null;
+    
     if (unlistenSerial) {
       unlistenSerial();
       unlistenSerial = null;
@@ -580,110 +366,21 @@
       unlistenSerialError = null;
     }
     
-    // Try to close the serial port on backend
     if (serialSessionId) {
       try {
         await invoke("close_serial_port", { sessionId: serialSessionId });
       } catch (e) {
-        // Ignore - port may already be closed
+        // Ignore
       }
       serialSessionId = null;
     }
 
-    // Reset tab state to show connection screen
     onUpdateTabState(tab.id, {
       currentView: "serial",
       connectedHost: null,
       isConnected: false,
       terminalId: null,
     });
-  }
-
-  /**
-   * Initialize serial terminal
-   */
-  async function initializeSerialTerminal() {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    if (!terminalElement || terminal) return;
-
-    terminal = new Terminal({
-      cursorBlink: true,
-      fontFamily: "'JetBrains Mono', monospace",
-      fontSize: 14,
-      theme: {
-        background: "#1f1f1f",
-        foreground: "#ffffff",
-        cursor: "#ffffff",
-        cursorAccent: "#000000",
-        selectionBackground: "rgba(255, 255, 255, 0.3)",
-      },
-      allowProposedApi: true,
-    });
-
-    fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    terminal.open(terminalElement);
-    fitAddon.fit();
-    terminal.scrollToBottom();
-
-    // Listen to serial output events
-    unlistenSerial = await listen<{ sessionId: string; data: number[] }>(
-      "serial-output",
-      (event) => {
-        if (event.payload.sessionId === serialSessionId && terminal) {
-          const data = new Uint8Array(event.payload.data);
-          terminal.write(data);
-        }
-      }
-    );
-
-    // Listen to serial error events
-    unlistenSerialError = await listen<{ sessionId: string; error: string }>(
-      "serial-error",
-      (event) => {
-        if (event.payload.sessionId === serialSessionId) {
-          console.error("Serial error:", event.payload.error);
-          // Show error in terminal
-          if (terminal) {
-            terminal.write(`\r\n\x1b[31m[Error: ${event.payload.error}]\x1b[0m\r\n`);
-          }
-          // Update connection error state
-          connectionError = formatSerialError(event.payload.error);
-          // Clean up and go back to connection screen
-          handleSerialDisconnect();
-        }
-      }
-    );
-
-    // Handle terminal input
-    terminal.onData(async (data) => {
-      if (serialSessionId) {
-        try {
-          await invoke("write_to_serial", { sessionId: serialSessionId, data });
-        } catch (error) {
-          console.error("Error sending serial data:", error);
-        }
-      }
-    });
-
-    // Handle window resize
-    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
-    const resizeObserver = new ResizeObserver(() => {
-      if (fitAddon && terminal) {
-        if (resizeTimeout) {
-          clearTimeout(resizeTimeout);
-        }
-        resizeTimeout = setTimeout(() => {
-          fitAddon!.fit();
-          terminal!.scrollToBottom();
-        }, 50);
-      }
-    });
-    resizeObserver.observe(terminalElement);
-
-    if (terminalElement.parentElement) {
-      resizeObserver.observe(terminalElement.parentElement);
-    }
   }
 
   /**
@@ -748,7 +445,7 @@
       !terminal &&
       terminalElement
     ) {
-      initializeTerminal();
+      setupSSHTerminal();
     }
   });
 
@@ -823,96 +520,26 @@
 
 <div class="h-full relative">
   {#if tab.internalState?.currentView === "host-list"}
-    <!-- Host list view -->
-    <div class="h-full flex flex-col items-center justify-center p-8">
-      <div class="text-center space-y-6 max-w-md">
-        <div class="space-y-2">
-          <h2 class="text-2xl font-light text-foreground">No Connection</h2>
-          <p class="text-muted-foreground">
-            Use the quick connect input in the Home tab to connect to a host
-          </p>
-        </div>
-      </div>
-    </div>
+    <NoConnectionView />
   {:else if tab.internalState?.currentView === "awaiting-password"}
-    <!-- Password input view (centered in tab) -->
-    <div
-      class="h-full flex flex-col items-center justify-center p-8 bg-background"
-    >
-      <div class="w-full max-w-md space-y-6">
-        <div class="text-center space-y-2">
-          <h2 class="text-xl font-semibold text-foreground">
-            SSH Authentication
-          </h2>
-          <p class="text-sm text-muted-foreground">
-            {tab.internalState.username}@{tab.internalState.hostname}{tab
-              .internalState.port !== 22
-              ? `:${tab.internalState.port}`
-              : ""}
-          </p>
-        </div>
-
-        <div class="space-y-4">
-          <div class="space-y-2">
-            <label for="password" class="text-sm font-medium text-foreground">
-              Password
-            </label>
-            <Input
-              id="password"
-              type="password"
-              bind:value={password}
-              placeholder="Enter your password"
-              onkeydown={handleKeyDown}
-              autofocus
-            />
-          </div>
-
-          {#if connectionError}
-            <div class="p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
-              <p class="text-sm text-red-400">
-                {connectionError}
-              </p>
-            </div>
-          {/if}
-
-          <p class="text-xs text-muted-foreground">
-            Your password is securely transmitted and not stored.
-          </p>
-
-          <Button
-            variant="primary"
-            onclick={handlePasswordSubmit}
-            disabled={!password.trim()}
-            class="w-full"
-          >
-            Connect
-          </Button>
-        </div>
-      </div>
-    </div>
+    <SSHPasswordView 
+      username={tab.internalState.username || ""}
+      hostname={tab.internalState.hostname || ""}
+      port={tab.internalState.port || 22}
+      {password}
+      {connectionError}
+      onPasswordChange={(value) => password = value}
+      onConnect={handlePasswordSubmit}
+    />
   {:else if tab.internalState?.currentView === "connecting"}
-    <!-- Connecting view -->
-    <div
-      class="h-full flex flex-col items-center justify-center p-8 bg-background"
-    >
-      <div class="text-center space-y-4">
-        <div
-          class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"
-        ></div>
-        <div class="space-y-2">
-          <h2 class="text-xl font-semibold text-foreground">Connecting...</h2>
-          <p class="text-sm text-muted-foreground">
-            {tab.internalState.username}@{tab.internalState.hostname}{tab
-              .internalState.port !== 22
-              ? `:${tab.internalState.port}`
-              : ""}
-          </p>
-        </div>
-      </div>
-    </div>
+    <ConnectingView
+      username={tab.internalState.username || ""}
+      hostname={tab.internalState.hostname || ""}
+      port={tab.internalState.port || 22}
+    />
   {:else if tab.internalState?.currentView === "terminal" || tab.internalState?.currentView === "local-terminal"}
-    <!-- Terminal view -->
-    <div class="h-full relative flex flex-col bg-background overflow-hidden">
+    <!-- Terminal view (SSH or Local) -->
+    <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
       <div
         class="blur-lg absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none"
@@ -1204,19 +831,19 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--color-background);
+    background: #1f1f1f;
   }
   .terminal-container :global(.xterm) {
     height: 100%;
     width: 100%;
-    background: var(--color-background);
+    background: #1f1f1f;
   }
   .terminal-container :global(.xterm-viewport) {
     overflow-y: auto !important;
-    background: var(--color-background) !important;
+    background: #1f1f1f !important;
   }
   .terminal-container :global(.xterm-screen) {
-    background: var(--color-background);
+    background: #1f1f1f;
   }
   .terminal-container :global(.xterm-viewport::-webkit-scrollbar) {
     width: 8px;
