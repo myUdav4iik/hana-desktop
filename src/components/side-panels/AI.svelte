@@ -333,7 +333,7 @@
 
 	const hanaModelInfo: Record<HanaModelId, { name: string; usage: string; description: string }> = {
 		'conductor': { name: 'conductor', usage: '1x', description: 'Fast assistant for terminal commands and visual data' },
-		'conductor-max': { name: 'conductor-max', usage: '2x', description: 'Advanced model with file operations and deep reasoning' },
+		'conductor-max': { name: 'conductor-max', usage: '3x', description: 'Advanced model with file operations and deep reasoning' },
 	};
 
 	let selectedModel = $state<ModelSelection | null>('conductor');
