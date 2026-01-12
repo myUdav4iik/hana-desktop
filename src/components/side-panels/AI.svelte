@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Send, User, Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square, ExternalLink, Globe } from "@lucide/svelte";
-	import { fade } from "svelte/transition";
+	import { Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square, ExternalLink, Globe, ArrowUp } from "@lucide/svelte";
+	import { fade, fly } from "svelte/transition";
 	import Button from "../ui/Button.svelte";
 	import Input from "../ui/Input.svelte";
 	import Logo from "../ui/Logo.svelte";
@@ -201,14 +201,14 @@
 
 	// Get messages for current terminal
 	function getMessages(): Message[] {
-		if (!selectedTerminalTabId) return [welcomeMessage];
+		if (!selectedTerminalTabId) return [];
 		const terminalInfo = tabsState.getTerminalInfo(selectedTerminalTabId);
-		if (!terminalInfo?.terminalId) return [welcomeMessage];
+		if (!terminalInfo?.terminalId) return [];
 		
 		if (!chatHistories.has(terminalInfo.terminalId)) {
-			return [welcomeMessage];
+			return [];
 		}
-		return chatHistories.get(terminalInfo.terminalId) || [welcomeMessage];
+		return chatHistories.get(terminalInfo.terminalId) || [];
 	}
 
 	// Set messages for current terminal
@@ -309,6 +309,25 @@
 	let showExternalLinkDialog = $state(false);
 	let pendingExternalUrl = $state<string | null>(null);
 	let pendingExternalDomain = $state<string | null>(null);
+
+	type ModelId = 'conductor' | 'conductor-max';
+
+	const modelInfo: Record<ModelId, { name: string; provider: 'hana'; usage: string; capabilities: string }> = {
+		'conductor': { name: 'conductor', provider: 'hana', usage: '1x', capabilities: 'Generative UI, command execution' },
+		'conductor-max': { name: 'conductor-max', provider: 'hana', usage: '2x', capabilities: 'Generative UI, command execution, SFTP file operations, multimodal' },
+	};
+
+	let selectedModel = $state<ModelId>('conductor');
+	let showModelDropdown = $state(false);
+	
+	function getSelectedModelInfo() {
+		return modelInfo[selectedModel];
+	}
+	
+	function selectModel(model: ModelId) {
+		selectedModel = model;
+		showModelDropdown = false;
+	}
 
 	// Stop/cancel state - when true, ignore incoming events
 	let isStopping = $state(false);
@@ -526,7 +545,8 @@
 				break;
 			
 			case "run_complete":
-				const runId = currentRunId || 'unknown';
+				// Use run_id from the event itself (more reliable than tracking currentRunId)
+				const runId = event.run_id || currentRunId || 'unknown';
 				console.log("[AI] Run complete, runId:", runId, "output length:", event.output?.length);
 				
 				// Prevent duplicate processing of the same run
@@ -585,6 +605,16 @@
 				break;
 			
 			case "run_error":
+				// Use run_id from the event for deduplication
+				const errorRunId = event.run_id || currentRunId || 'unknown';
+				
+				// Prevent duplicate processing of the same run error
+				if (processedRunIds.has(errorRunId)) {
+					console.log("[AI] Skipping duplicate run_error for:", errorRunId);
+					return;
+				}
+				processedRunIds = new Set([...processedRunIds, errorRunId]);
+				
 				// Remove any streaming message and add error (unless we stopped it)
 				if (!isStopping) {
 					const errorStr = String(event.error || "").toLowerCase();
@@ -851,121 +881,79 @@
 		</div>
 	{/if}
 
-	<!-- Terminal Selector -->
-	<div class="border-b border-border/40 p-2">
-		<div class="relative">
-			<button
-				class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-secondary/50 transition-colors text-sm {connectedTerminals.length === 0 ? 'opacity-60 cursor-not-allowed' : 'hover:bg-secondary/80'}"
-				onclick={() => connectedTerminals.length > 0 && (showTerminalDropdown = !showTerminalDropdown)}
-				disabled={connectedTerminals.length === 0}
-			>
-				<div class="flex items-center gap-2">
-					<Terminal class="size-4 text-muted-foreground" />
-					{#if selectedTerminalTabId && isConnected}
-						<span class="text-foreground">{getSelectedTerminalInfo()?.host}</span>
-					{:else if connectedTerminals.length === 0}
-						<span class="text-muted-foreground">No terminals connected</span>
-					{:else}
-						<span class="text-muted-foreground">Select a terminal</span>
-					{/if}
-				</div>
-				<ChevronDown class="size-4 text-muted-foreground transition-transform {showTerminalDropdown ? 'rotate-180' : ''}" />
-			</button>
-
-			{#if showTerminalDropdown && connectedTerminals.length > 0}
-				<div class="absolute top-full left-0 right-0 mt-1 z-50 bg-background border border-border rounded-lg shadow-lg overflow-hidden">
-					{#each connectedTerminals as terminal}
-						{@const info = tabsState.getTerminalInfo(terminal.id)}
-						<button
-							class="w-full flex items-center justify-between gap-2 px-3 py-2 hover:bg-secondary/50 transition-colors text-sm text-left"
-							onclick={() => selectTerminal(terminal.id)}
-						>
-							<div class="flex items-center gap-2">
-								<Terminal class="size-4 text-muted-foreground" />
-								<span>{info?.host || terminal.title}</span>
-							</div>
-							{#if selectedTerminalTabId === terminal.id}
-								<Check class="size-4 text-primary" />
-							{/if}
-						</button>
-					{/each}
-				</div>
-			{/if}
-		</div>
-	</div>
-
 	<!-- Messages -->
-	<div class="flex-1 overflow-y-auto p-4 space-y-4 chat-scrollbar" bind:this={chatContainer}>
-		{#each messages as msg (msg.id)}
-			<div class="flex gap-3 {msg.role === 'user' ? 'flex-row-reverse' : ''} group">
-				<!-- Avatar -->
-				<div
-					class="size-8 rounded-xl flex items-center justify-center shrink-0 border border-border/50 shadow-sm
-                    {msg.role === 'assistant'
-						? 'bg-background text-foreground'
-						: msg.role === 'tool'
-						? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
-						: 'bg-primary text-primary-foreground border-transparent'}"
-				>
-					{#if msg.role === "assistant"}
-						<Logo class="size-4" />
-					{:else if msg.role === "tool"}
-						<Terminal class="size-4" />
-					{:else}
-						<User class="size-4" />
-					{/if}
+	<div class="flex-1 overflow-y-auto p-4 space-y-3 chat-scrollbar relative" bind:this={chatContainer}>
+		<!-- Connect overlay - shown when not connected -->
+		{#if !isConnected && aiAvailability?.available}
+			<div 
+				class="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-10"
+				in:fly={{ y: 0, duration: 200 }}
+				out:fly={{ y: -20, duration: 250 }}
+			>
+				<div class="text-center" out:fade={{ duration: 150 }}>
+					<Terminal class="size-8 text-muted-foreground/40 mx-auto mb-3" />
+					<p class="text-sm text-muted-foreground">Connect to a server to use the assistant</p>
+					<p class="text-xs text-muted-foreground/60 mt-1">Select a terminal from the dropdown below</p>
 				</div>
-
+			</div>
+		{/if}
+		
+		{#each messages as msg (msg.id)}
+			<div class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start'} w-full overflow-hidden">
+				<!-- Role label -->
+				<div class="flex items-center gap-1.5 mb-1">
+					{#if msg.role === 'assistant'}
+						<Logo class="size-3" />
+					{/if}
+					<span class="text-[10px] text-muted-foreground font-medium">
+						{msg.role === 'assistant' ? getSelectedModelInfo().name : msg.role === 'tool' ? msg.toolName || 'Tool' : 'You'}
+					</span>
+				</div>
+				
 				<!-- Message content -->
-				<div class="flex flex-col max-w-[85%] gap-1">
-					<div class="flex items-center gap-2 {msg.role === 'user' ? 'justify-end' : ''}">
-						<span class="text-[10px] text-muted-foreground font-medium opacity-0 group-hover:opacity-100 transition-opacity">
-							{msg.role === 'assistant' ? 'Hana' : msg.role === 'tool' ? msg.toolName || 'Tool' : 'You'}
-						</span>
-					</div>
-					<div
-						class="px-4 py-2.5 text-sm leading-relaxed shadow-sm
-                        {msg.role === 'assistant'
-							? msg.isError 
-								? 'bg-red-500/10 text-red-400 rounded-2xl rounded-tl-sm border border-red-500/20'
-								: 'bg-secondary/50 text-foreground rounded-2xl rounded-tl-sm border border-border/50 prose prose-sm prose-invert max-w-none'
-							: msg.role === 'tool'
-							? 'bg-amber-500/5 text-amber-200 rounded-xl border border-amber-500/10 font-mono text-xs'
-							: 'bg-primary text-primary-foreground rounded-2xl rounded-tr-sm'}"
-					>
-						{#if msg.isStreaming && !msg.content}
-							<div class="flex items-center gap-2 overflow-hidden">
-								<div class="relative h-5 flex items-center overflow-hidden">
-									{#key statusAnimationKey}
-										<span 
-											class="opacity-50 inline-flex items-center gap-2 animate-in slide-in-from-bottom-2 fade-in duration-200"
-										>
-											{stableStatus}
-										</span>
-									{/key}
-								</div>
-								<span class="inline-flex gap-0.5 opacity-50">
-									<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-									<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-									<span class="size-1 bg-current rounded-full animate-bounce"></span>
-								</span>
+				<div
+					class="text-sm leading-relaxed w-full overflow-hidden
+                    {msg.role === 'assistant'
+						? msg.isError 
+							? 'text-red-400'
+							: 'text-foreground prose prose-sm prose-invert [&>*]:max-w-full'
+						: msg.role === 'tool'
+						? 'text-amber-200 font-mono text-xs px-2 py-1 bg-amber-500/5 rounded-md border border-amber-500/10 max-w-full'
+						: 'text-foreground/80 px-3 py-1.5 bg-secondary/30 rounded-xl max-w-[85%]'}"
+				>
+					{#if msg.isStreaming && !msg.content}
+						<div class="flex items-center gap-2 overflow-hidden py-1">
+							<div class="relative h-5 flex items-center overflow-hidden">
+								{#key statusAnimationKey}
+									<span 
+										class="opacity-50 inline-flex items-center gap-2 animate-in slide-in-from-bottom-2 fade-in duration-200"
+									>
+										{stableStatus}
+									</span>
+								{/key}
 							</div>
-						{:else if msg.role === 'assistant'}
-							<GenerativeUIRenderer content={msg.content} {renderMarkdown} />
-						{:else}
-							{msg.content}
-						{/if}
-					</div>
+							<span class="inline-flex gap-0.5 opacity-50">
+								<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+								<span class="size-1 bg-current rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+								<span class="size-1 bg-current rounded-full animate-bounce"></span>
+							</span>
+						</div>
+					{:else if msg.role === 'assistant'}
+						<GenerativeUIRenderer content={msg.content} {renderMarkdown} />
+					{:else}
+						{msg.content}
+					{/if}
 				</div>
 			</div>
 		{/each}
 
 		{#if isTyping && !messages.some(m => m.isStreaming)}
-			<div class="flex gap-3">
-				<div class="size-8 rounded-xl flex items-center justify-center shrink-0 bg-background border border-border/50 shadow-sm">
-					<Loader2 class="size-4 animate-spin text-muted-foreground" />
+			<div class="flex flex-col items-start">
+				<div class="flex items-center gap-1.5 mb-1 opacity-50">
+					<Logo class="size-3" />
+					<span class="text-[10px] text-muted-foreground font-medium">{getSelectedModelInfo().name}</span>
 				</div>
-				<div class="flex items-center gap-1 h-8 px-2">
+				<div class="flex items-center gap-1 py-1">
 					<div class="size-1.5 bg-muted-foreground/40 rounded-full animate-bounce [animation-delay:-0.3s]"></div>
 					<div class="size-1.5 bg-muted-foreground/40 rounded-full animate-bounce [animation-delay:-0.15s]"></div>
 					<div class="size-1.5 bg-muted-foreground/40 rounded-full animate-bounce"></div>
@@ -975,46 +963,164 @@
 	</div>
 
 	<!-- Input -->
-	<div class="p-3 border-t border-border/40 bg-background/30 backdrop-blur-sm">
-		<div class="flex gap-2 items-center">
-			<Input
-				placeholder={!aiAvailability?.available ? "Sign in to use AI..." : isConnected ? "Ask Hana anything..." : "Select a terminal to chat..."}
+	<div class="p-3 border-t border-border/40 bg-background/80 overflow-visible">
+		<div class="relative">
+			<!-- Text input (full background for controls) -->
+			<textarea
+				placeholder={!aiAvailability?.available ? "Sign in to use AI..." : isConnected ? `Ask ${getSelectedModelInfo().name} anything...` : "Select a terminal to chat..."}
 				bind:value={inputValue}
 				onkeydown={handleKeydown}
-				class="bg-secondary/50 border-transparent focus:bg-background h-10"
+				class="w-full bg-secondary/50 border border-border/50 rounded-xl px-3 pt-2.5 pb-12 pr-12 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border resize-none min-h-[100px] max-h-[160px]"
+				rows="2"
 				disabled={!isConnected || !aiAvailability?.available}
-			/>
-			{#if isTyping}
-				<Button 
-					variant="secondary" 
-					onclick={handleStop} 
-					class="size-10 p-0 rounded-xl shrink-0 bg-red-500/20 hover:bg-red-500/30 border-red-500/30"
-					title="Stop generation"
-				>
-					<Square class="size-4 text-red-400" />
-				</Button>
-			{:else}
-				<Button 
-					variant="primary" 
-					onclick={handleSubmit} 
-					class="size-10 p-0 rounded-xl shrink-0" 
-					disabled={!inputValue.trim() || !isConnected || !aiAvailability?.available}
-				>
-					<Send class="size-4" />
-				</Button>
-			{/if}
+			></textarea>
+			
+			<!-- Send/Stop button (top right) -->
+			<div class="absolute top-2 right-2">
+				{#if isTyping}
+					<button
+						onclick={handleStop}
+						class="size-7 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 flex items-center justify-center transition-colors"
+						title="Stop generation"
+					>
+						<Square class="size-3.5 text-red-400" />
+					</button>
+				{:else}
+					<button
+						onclick={handleSubmit}
+						class="size-7 rounded-lg flex items-center justify-center transition-all {inputValue.trim() && isConnected && aiAvailability?.available ? 'bg-primary hover:bg-primary/90 text-primary-foreground' : 'bg-secondary/80 text-muted-foreground cursor-not-allowed'}"
+						disabled={!inputValue.trim() || !isConnected || !aiAvailability?.available}
+						title="Send message"
+					>
+						<ArrowUp class="size-4" />
+					</button>
+				{/if}
+			</div>
+			
+			<!-- Bottom row inside textarea: Model selector (right) -->
+			<div class="absolute bottom-3 left-2.5 right-2.5 flex items-center justify-end">
+				<!-- Model selector (right) -->
+				<div class="relative">
+					<button
+						class="flex items-center gap-1.5 px-2 h-6 rounded-md text-[11px] text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
+						onclick={() => showModelDropdown = !showModelDropdown}
+					>
+						<Logo class="size-3" />
+						<span>{getSelectedModelInfo().name}</span>
+						<span class="text-[9px] text-muted-foreground/60">{getSelectedModelInfo().usage}</span>
+						<ChevronDown class="size-3 transition-transform {showModelDropdown ? 'rotate-180' : ''}" />
+					</button>
+					
+					{#if showModelDropdown}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div 
+							class="fixed inset-0 z-40"
+							onclick={() => showModelDropdown = false}
+							onkeydown={(e) => e.key === 'Escape' && (showModelDropdown = false)}
+						></div>
+						<div 
+							class="absolute bottom-full right-0 mb-2 w-64 bg-background border border-border rounded-lg shadow-lg overflow-hidden z-50 max-h-[400px] overflow-y-auto model-dropdown-scrollbar"
+							transition:fade={{ duration: 100 }}
+						>
+							<!-- Hana Models -->
+							<div>
+								<button
+									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-secondary/50 transition-colors text-left {selectedModel === 'conductor' ? 'bg-secondary/30' : ''}"
+									onclick={() => selectModel('conductor')}
+								>
+									<div class="flex-1">
+										<div class="flex items-center gap-2">
+											<Logo class="size-3.5" />
+											<span class="text-xs font-medium">conductor</span>
+											<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">1x</span>
+										</div>
+										<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed">Fast assistant for terminal commands and visual data</p>
+									</div>
+									{#if selectedModel === 'conductor'}
+										<Check class="size-3.5 text-primary mt-0.5" />
+									{/if}
+								</button>
+								<button
+									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-secondary/50 transition-colors text-left {selectedModel === 'conductor-max' ? 'bg-secondary/30' : ''}"
+									onclick={() => selectModel('conductor-max')}
+								>
+									<div class="flex-1">
+										<div class="flex items-center gap-2">
+											<Logo class="size-3.5" />
+											<span class="text-xs font-medium">conductor-max</span>
+											<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">2x</span>
+										</div>
+										<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed">Advanced model with file operations, and deep reasoning</p>
+									</div>
+									{#if selectedModel === 'conductor-max'}
+										<Check class="size-3.5 text-primary mt-0.5" />
+									{/if}
+								</button>
+							</div>
+						</div>
+					{/if}
+				</div>
+			</div>
 		</div>
-		{#if !aiAvailability?.available}
+		
+		<!-- Bottom row with terminal selector and premium usage -->
+		{#if aiAvailability?.available}
+			<div class="flex items-center justify-between mt-2 px-1" transition:fade={{ duration: 150 }}>
+				<!-- Terminal selector -->
+				<div class="relative">
+					<button
+						class="flex items-center gap-1.5 px-1.5 h-5 rounded text-[10px] text-muted-foreground/60 hover:text-muted-foreground hover:bg-white/5 transition-colors {connectedTerminals.length === 0 ? 'opacity-40' : ''}"
+						onclick={() => connectedTerminals.length > 0 && (showTerminalDropdown = !showTerminalDropdown)}
+						disabled={connectedTerminals.length === 0}
+					>
+						<Terminal class="size-3 {isConnected ? 'text-primary' : ''}" />
+						<span>{isConnected ? '1 terminal' : '0 terminals'}</span>
+						<ChevronDown class="size-2.5 transition-transform {showTerminalDropdown ? 'rotate-180' : ''}" />
+					</button>
+					
+					{#if showTerminalDropdown && connectedTerminals.length > 0}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div 
+							class="fixed inset-0 z-40"
+							onclick={() => showTerminalDropdown = false}
+							onkeydown={(e) => e.key === 'Escape' && (showTerminalDropdown = false)}
+						></div>
+						<div 
+							class="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-lg shadow-xl overflow-hidden z-50"
+							transition:fade={{ duration: 100 }}
+						>
+							<div class="p-1.5 max-h-48 overflow-y-auto">
+								{#each connectedTerminals as terminal}
+									{@const info = tabsState.getTerminalInfo(terminal.id)}
+									<button
+										class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md hover:bg-secondary/50 transition-colors text-left {selectedTerminalTabId === terminal.id ? 'bg-secondary/30' : ''}"
+										onclick={() => selectTerminal(terminal.id)}
+									>
+										<div class="flex items-center gap-2.5 min-w-0">
+											<div class="size-7 rounded-md bg-secondary/50 flex items-center justify-center shrink-0">
+												<Terminal class="size-3.5 text-muted-foreground" />
+											</div>
+											<div class="min-w-0">
+												<p class="text-xs font-medium truncate">{info?.host || terminal.title}</p>
+												<p class="text-[10px] text-muted-foreground truncate">SSH Connection</p>
+											</div>
+										</div>
+										{#if selectedTerminalTabId === terminal.id}
+											<div class="size-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+												<Check class="size-3 text-primary" />
+											</div>
+										{/if}
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				</div>
+				<span class="text-[10px] text-muted-foreground/60">Premium: 12% used</span>
+			</div>
+		{:else}
 			<p class="text-[10px] text-amber-400 mt-2 text-center" transition:fade={{ duration: 150 }}>
 				Sign in to your Hana account to use AI features
-			</p>
-		{:else if connectedTerminals.length === 0}
-			<p class="text-[10px] text-muted-foreground mt-2 text-center" transition:fade={{ duration: 150 }}>
-				Connect to a server to enable AI assistance
-			</p>
-		{:else if !isConnected}
-			<p class="text-[10px] text-muted-foreground mt-2 text-center" transition:fade={{ duration: 150 }}>
-				Select a terminal from the dropdown above
 			</p>
 		{/if}
 	</div>
@@ -1131,6 +1237,21 @@
 	}
 	.chat-scrollbar::-webkit-scrollbar-thumb:hover {
 		background: hsl(0 0% 60% / 0.6);
+	}
+
+	/* Custom scrollbar for model dropdown */
+	.model-dropdown-scrollbar::-webkit-scrollbar {
+		width: 5px;
+	}
+	.model-dropdown-scrollbar::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	.model-dropdown-scrollbar::-webkit-scrollbar-thumb {
+		background: hsl(0 0% 50% / 0.3);
+		border-radius: 3px;
+	}
+	.model-dropdown-scrollbar::-webkit-scrollbar-thumb:hover {
+		background: hsl(0 0% 60% / 0.5);
 	}
 
 	/* Custom scrollbar for all scrollable elements within prose/messages */

@@ -404,6 +404,6 @@ pub enum AgentStreamEvent {
     ToolCallStart { tool_call_id: String, tool_name: String },
     ToolCallComplete { tool_call_id: String, tool_name: String, arguments: serde_json::Value },
     ToolResult { tool_call_id: String, result: String, is_error: bool },
-    RunComplete { output: String, usage: RunUsage },
-    RunError { error: String },
+    RunComplete { run_id: String, output: String, usage: RunUsage },
+    RunError { run_id: String, error: String },
 }

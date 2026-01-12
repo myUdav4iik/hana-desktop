@@ -203,7 +203,7 @@ impl Agent {
             
             // Check usage limits
             if let Some(error) = self.config.usage_limits.check_exceeded(&usage) {
-                let _ = event_tx.send(AgentStreamEvent::RunError { error: error.clone() }).await;
+                let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
                 return AgentRunResult {
                     output: String::new(),
                     messages,
@@ -223,7 +223,7 @@ impl Agent {
                 Ok(result) => result,
                 Err(e) => {
                     let error = e.to_string();
-                    let _ = event_tx.send(AgentStreamEvent::RunError { error: error.clone() }).await;
+                    let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
                     return AgentRunResult {
                         output: String::new(),
                         messages,
@@ -248,6 +248,7 @@ impl Agent {
                 messages.push(Message::Assistant(assistant_msg));
                 
                 let _ = event_tx.send(AgentStreamEvent::RunComplete {
+                    run_id: run_id.clone(),
                     output: output.clone(),
                     usage: usage.clone(),
                 }).await;

@@ -41,13 +41,13 @@ export interface RunUsage {
 
 // Agent stream events (matches Rust AgentStreamEvent)
 export type AgentStreamEvent = 
-    | { event: 'run_start'; runId: string }
+    | { event: 'run_start'; run_id: string }
     | { event: 'text_delta'; delta: string }
-    | { event: 'tool_call_start'; toolCallId: string; toolName: string }
-    | { event: 'tool_call_complete'; toolCallId: string; toolName: string; arguments: unknown }
-    | { event: 'tool_result'; toolCallId: string; result: string; isError: boolean }
-    | { event: 'run_complete'; output: string; usage: RunUsage }
-    | { event: 'run_error'; error: string };
+    | { event: 'tool_call_start'; tool_call_id: string; tool_name: string }
+    | { event: 'tool_call_complete'; tool_call_id: string; tool_name: string; arguments: unknown }
+    | { event: 'tool_result'; tool_call_id: string; result: string; is_error: boolean }
+    | { event: 'run_complete'; run_id: string; output: string; usage: RunUsage }
+    | { event: 'run_error'; run_id: string; error: string };
 
 export interface AgentEventPayload {
     terminalId: string;
