@@ -35,7 +35,7 @@
       "icons/256x256.png"
     ],
     "macOS": {
-      "minimumSystemVersion": "26.0",
+      "minimumSystemVersion": "10.13",
       "files": {
         "Resources/Assets.car": "resources/Assets.car"
       }

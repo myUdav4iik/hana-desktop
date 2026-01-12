@@ -36,11 +36,11 @@
   // Password input state
   let password = $state("");
   let connectionError = $state<string | null>(null);
-  
+
   // AI execution state for glow effect
   let isAIExecuting = $state(false);
   let aiExecutingTimeout: ReturnType<typeof setTimeout> | null = null;
-  
+
   // Handler for agent-stopped events (stored for cleanup)
   let handleAgentStopped: ((e: Event) => void) | null = null;
 
@@ -55,7 +55,7 @@
 
     // Listen to SSH events
     unlistenSSH = await listenToSSHEvents(handleSSHEvent);
-    
+
     // Listen to agent events for glow effect
     unlistenAgent = await listen<any>("agent-event", (event) => {
       const payload = event.payload;
@@ -63,15 +63,23 @@
       const agentEvent = payload.event;
       const eventType = agentEvent?.event || Object.keys(agentEvent || {})[0];
       const toolName = agentEvent?.tool_name || "";
-      
+
       // Check if this is for our terminal (terminalId is camelCase from Rust serde)
       const eventTerminalId = payload.terminalId;
-      if (eventTerminalId && eventTerminalId !== tab.internalState?.terminalId) return;
-      
+      if (eventTerminalId && eventTerminalId !== tab.internalState?.terminalId)
+        return;
+
       // Tools that indicate active AI control (should glow)
-      const activeTools = ["execute", "send_key", "wait_for_pattern", "wait_seconds", "request_user_input", "web_search"];
-      const isActiveTool = activeTools.some(t => toolName.includes(t));
-      
+      const activeTools = [
+        "execute",
+        "send_key",
+        "wait_for_pattern",
+        "wait_seconds",
+        "request_user_input",
+        "web_search",
+      ];
+      const isActiveTool = activeTools.some((t) => toolName.includes(t));
+
       if (eventType === "tool_call_start" && isActiveTool) {
         // AI is executing or waiting - turn on glow immediately
         if (aiExecutingTimeout) {
@@ -89,7 +97,7 @@
       }
       // Note: text_delta no longer turns off glow - only run completion does
     });
-    
+
     // Listen for user-initiated stop events
     handleAgentStopped = (e: Event) => {
       const customEvent = e as CustomEvent;
@@ -101,7 +109,7 @@
         isAIExecuting = false;
       }
     };
-    window.addEventListener('agent-stopped', handleAgentStopped);
+    window.addEventListener("agent-stopped", handleAgentStopped);
   });
 
   /**
@@ -121,7 +129,7 @@
       clearTimeout(aiExecutingTimeout);
     }
     if (handleAgentStopped) {
-      window.removeEventListener('agent-stopped', handleAgentStopped);
+      window.removeEventListener("agent-stopped", handleAgentStopped);
     }
 
     // Clean up SSH connection if exists
@@ -168,7 +176,7 @@
 
     // Fit terminal to container
     fitAddon.fit();
-    
+
     // Scroll to bottom to ensure cursor is visible
     terminal.scrollToBottom();
 
@@ -230,7 +238,7 @@
       }
     });
     resizeObserver.observe(terminalElement);
-    
+
     // Also observe the parent for fullscreen changes
     if (terminalElement.parentElement) {
       resizeObserver.observe(terminalElement.parentElement);
@@ -245,14 +253,18 @@
     if (event.connectionId !== tab.internalState?.connectionId) return;
 
     // For Data events, also check terminalId to avoid duplication across tabs
-    if (event.eventType === "Data" && event.terminalId !== tab.internalState?.terminalId) return;
+    if (
+      event.eventType === "Data" &&
+      event.terminalId !== tab.internalState?.terminalId
+    )
+      return;
 
     switch (event.eventType) {
       case "Data":
         // Write data to terminal
         if (terminal && event.data) {
           terminal.write(event.data);
-          
+
           // Feed output to AI agent for tool use
           if (tab.internalState?.terminalId) {
             invoke("feed_agent_terminal_output", {
@@ -303,7 +315,12 @@
    * Handle password submission and initiate SSH connection
    */
   async function handlePasswordSubmit() {
-    if (!password.trim() || !tab.internalState?.username || !tab.internalState?.hostname) return;
+    if (
+      !password.trim() ||
+      !tab.internalState?.username ||
+      !tab.internalState?.hostname
+    )
+      return;
 
     connectionError = null;
 
@@ -378,12 +395,19 @@
     </div>
   {:else if tab.internalState?.currentView === "awaiting-password"}
     <!-- Password input view (centered in tab) -->
-    <div class="h-full flex flex-col items-center justify-center p-8 bg-background">
+    <div
+      class="h-full flex flex-col items-center justify-center p-8 bg-background"
+    >
       <div class="w-full max-w-md space-y-6">
         <div class="text-center space-y-2">
-          <h2 class="text-xl font-semibold text-foreground">SSH Authentication</h2>
+          <h2 class="text-xl font-semibold text-foreground">
+            SSH Authentication
+          </h2>
           <p class="text-sm text-muted-foreground">
-            {tab.internalState.username}@{tab.internalState.hostname}{tab.internalState.port !== 22 ? `:${tab.internalState.port}` : ""}
+            {tab.internalState.username}@{tab.internalState.hostname}{tab
+              .internalState.port !== 22
+              ? `:${tab.internalState.port}`
+              : ""}
           </p>
         </div>
 
@@ -427,13 +451,20 @@
     </div>
   {:else if tab.internalState?.currentView === "connecting"}
     <!-- Connecting view -->
-    <div class="h-full flex flex-col items-center justify-center p-8 bg-background">
+    <div
+      class="h-full flex flex-col items-center justify-center p-8 bg-background"
+    >
       <div class="text-center space-y-4">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
+        <div
+          class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"
+        ></div>
         <div class="space-y-2">
           <h2 class="text-xl font-semibold text-foreground">Connecting...</h2>
           <p class="text-sm text-muted-foreground">
-            {tab.internalState.username}@{tab.internalState.hostname}{tab.internalState.port !== 22 ? `:${tab.internalState.port}` : ""}
+            {tab.internalState.username}@{tab.internalState.hostname}{tab
+              .internalState.port !== 22
+              ? `:${tab.internalState.port}`
+              : ""}
           </p>
         </div>
       </div>
@@ -442,23 +473,14 @@
     <!-- Terminal view -->
     <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
-      <div 
+      <div
         class="blur-lg absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none"
         class:opacity-100={isAIExecuting}
         class:opacity-0={!isAIExecuting}
       >
-        <div 
-          class="absolute inset-0"
-          style="
-        background: conic-gradient(from 0deg, #03045eff, #023e8aff, #0077b6ff, #0096c7ff, #00b4d8ff, #48cae4ff, #90e0efff, #ade8f4ff, #caf0f8ff, #ade8f4ff, #90e0efff, #48cae4ff, #00b4d8ff, #0096c7ff, #0077b6ff, #023e8aff, #03045eff);
-        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-        mask-composite: exclude;
-        padding: 10px;
-          "
-        ></div>
-
+        <div class="absolute inset-0 glow"></div>
       </div>
-      <div 
+      <div
         class="absolute top-3 left-1/2 -translate-x-1/2 z-50 transition-all duration-300"
         class:opacity-100={isAIExecuting}
         class:opacity-0={!isAIExecuting}
@@ -466,21 +488,81 @@
         class:-translate-y-4={!isAIExecuting}
         class:pointer-events-none={!isAIExecuting}
       >
-        <div class="flex items-center gap-2 px-3 py-1.5 bg-blue-500/20 backdrop-blur-sm border border-blue-500/30 rounded-full">
+        <div
+          class="flex items-center gap-2 px-3 py-1.5 bg-blue-500/20 backdrop-blur-sm border border-blue-500/30 rounded-full"
+        >
           <Logo class="size-4" foreground="hsl(217 91% 70%)" />
-          <span class="text-xs text-blue-300 font-medium">Hana is controlling the terminal</span>
+          <span class="text-xs text-blue-300 font-medium"
+            >Hana is controlling the terminal</span
+          >
         </div>
       </div>
-      
+
       <!-- Terminal content wrapper with padding, inner div for xterm -->
       <div class="flex-1 min-h-0 p-3 flex flex-col overflow-hidden">
-        <div bind:this={terminalElement} class="flex-1 min-h-0 terminal-container"></div>
+        <div
+          bind:this={terminalElement}
+          class="flex-1 min-h-0 terminal-container"
+        ></div>
       </div>
     </div>
   {/if}
 </div>
 
 <style>
+  .glow {
+    --gradient-color-1: rgb(85, 102, 255);
+    --gradient-color-2: rgb(70, 218, 255);
+    --gradient-color-3: rgb(41, 27, 197);
+    --edge-glow-gradient: conic-gradient(
+      from 0deg,
+      var(--gradient-color-1),
+      var(--gradient-color-2),
+      var(--gradient-color-3),
+      var(--gradient-color-1),
+      var(--gradient-color-2),
+      var(--gradient-color-3),
+      var(--gradient-color-1),
+      var(--gradient-color-2),
+      var(--gradient-color-3),
+      var(--gradient-color-1)
+    );
+
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    padding: 10px;
+    animation: pulseGlow 2s ease-in-out infinite;
+  }
+
+  .glow::before {
+    content: "";
+    position: absolute;
+    inset: -50%;
+    background: var(--edge-glow-gradient);
+    animation: animateGradient 15s linear infinite;
+  }
+
+  @keyframes animateGradient {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes pulseGlow {
+    0%, 100% {
+      padding: 10px;
+    }
+
+    50% {
+      padding: 20px;
+    }
+  }
+
   .terminal-container {
     display: flex;
     flex-direction: column;

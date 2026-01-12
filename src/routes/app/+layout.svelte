@@ -255,7 +255,7 @@
     tabs = [...tabs, newTab];
     setTimeout(() => {
       switchTab(newTabId);
-    }, 1);
+    }, 30);
   }
 
   // Provide the function to child components via context
