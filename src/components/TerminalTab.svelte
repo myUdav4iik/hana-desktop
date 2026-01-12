@@ -173,7 +173,8 @@
    * Clean up terminal and connections on component destroy
    */
   onDestroy(async () => {
-    cleanupTerminal(terminal, resizeObserver || undefined);
+    const terminalId = tab.internalState?.terminalId || localPtyId || serialSessionId;
+    cleanupTerminal(terminal, resizeObserver || undefined, terminalId || undefined);
     
     if (unlistenSSH) unlistenSSH();
     if (unlistenAgent) unlistenAgent();
@@ -225,7 +226,8 @@
     const result = await initializeSSHTerminal(
       terminalElement,
       tab.internalState.connectionId,
-      tab.internalState.terminalId
+      tab.internalState.terminalId,
+      tab.id
     );
     
     terminal = result.terminal;
@@ -239,7 +241,7 @@
   async function setupLocalTerminal() {
     if (!terminalElement || terminal) return;
 
-    const result = await initializeLocalTerminal(terminalElement);
+    const result = await initializeLocalTerminal(terminalElement, tab.id);
     terminal = result.terminal;
     fitAddon = result.fitAddon;
     resizeObserver = result.resizeObserver;
@@ -354,7 +356,7 @@
    * Handle serial port disconnection
    */
   async function handleSerialDisconnect() {
-    cleanupTerminal(terminal);
+    cleanupTerminal(terminal, undefined, serialSessionId || undefined);
     terminal = null;
     
     if (unlistenSerial) {

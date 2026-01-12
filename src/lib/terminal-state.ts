@@ -8,6 +8,8 @@ import {
   sendTerminalInput,
   resizeTerminal,
 } from "./ssh-service";
+import { TerminalAutocomplete } from "./autocomplete";
+import { appSettingsState } from "../states/settings.svelte";
 
 const TERMINAL_THEME = {
   background: "#1f1f1f",
@@ -25,10 +27,113 @@ const TERMINAL_OPTIONS = {
   allowProposedApi: true,
 };
 
+// ============================================
+// @hana mention detection
+// ============================================
+
+// Track line buffer per terminal for @hana detection
+const lineBuffers = new Map<string, string>();
+
+/**
+ * Process input data and detect @hana mentions
+ * Returns { shouldSend: boolean, data: string } - if shouldSend is false, the input was handled as @hana
+ */
+function processInputForHanaMention(
+  terminalId: string,
+  data: string,
+  tabId?: string
+): { shouldSend: boolean; data: string } {
+  let buffer = lineBuffers.get(terminalId) || "";
+  
+  // Handle special keys
+  if (data === '\x7f' || data === '\b') {
+    // Backspace - remove last character from buffer
+    buffer = buffer.slice(0, -1);
+    lineBuffers.set(terminalId, buffer);
+    return { shouldSend: true, data };
+  }
+  
+  if (data === '\x03') {
+    // Ctrl+C - clear buffer
+    lineBuffers.set(terminalId, "");
+    return { shouldSend: true, data };
+  }
+  
+  if (data === '\r' || data === '\n') {
+    // Enter pressed - check for @hana pattern
+    const trimmedBuffer = buffer.trim();
+    
+    // Check if line starts with @hana (case insensitive)
+    const hanaMatch = trimmedBuffer.match(/^@hana\s*(.*)/i);
+    
+    if (hanaMatch) {
+      const message = hanaMatch[1].trim();
+      
+      // Dispatch event to open AI panel with the message
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('hana-mention', {
+          detail: {
+            message,
+            terminalId,
+            tabId,
+          }
+        }));
+      }
+      
+      // Clear buffer
+      lineBuffers.set(terminalId, "");
+      
+      // Send Ctrl+U to clear the line (works in bash, zsh, etc.)
+      // Then Ctrl+C to cancel and get a fresh prompt
+      return { shouldSend: true, data: '\x15\x03' };
+    }
+    
+    // Normal enter - clear buffer and send
+    lineBuffers.set(terminalId, "");
+    return { shouldSend: true, data };
+  }
+  
+  // Regular character - add to buffer
+  buffer += data;
+  lineBuffers.set(terminalId, buffer);
+  return { shouldSend: true, data };
+}
+
+/**
+ * Clear line buffer for a terminal (call on disconnect/cleanup)
+ */
+export function clearTerminalLineBuffer(terminalId: string): void {
+  lineBuffers.delete(terminalId);
+}
+
+// Store autocomplete instances per terminal
+const autocompleteInstances = new Map<string, TerminalAutocomplete>();
+
+/**
+ * Get or create autocomplete instance for a terminal
+ */
+export function getAutocompleteInstance(terminalId: string): TerminalAutocomplete | undefined {
+  return autocompleteInstances.get(terminalId);
+}
+
+/**
+ * Detect if running on Windows (for local terminal)
+ */
+function isWindowsOS(): boolean {
+  if (typeof navigator !== 'undefined') {
+    return navigator.platform.toLowerCase().includes('win');
+  }
+  return false;
+}
+
 /**
  * Create and configure a new xterm.js terminal instance
  */
-export function createTerminalInstance(element: HTMLDivElement): { terminal: Terminal; fitAddon: FitAddon } {
+export function createTerminalInstance(
+  element: HTMLDivElement,
+  terminalId?: string,
+  isLocalTerminal: boolean = false
+): { terminal: Terminal; fitAddon: FitAddon; autocomplete?: TerminalAutocomplete } {
   const terminal = new Terminal(TERMINAL_OPTIONS);
   const fitAddon = new FitAddon();
   
@@ -36,8 +141,24 @@ export function createTerminalInstance(element: HTMLDivElement): { terminal: Ter
   terminal.open(element);
   fitAddon.fit();
   terminal.scrollToBottom();
+
+  // Create autocomplete if enabled
+  let autocomplete: TerminalAutocomplete | undefined;
+  if (terminalId) {
+    const isWindows = isLocalTerminal && isWindowsOS();
+    autocomplete = new TerminalAutocomplete(terminal, element, isWindows);
+    autocomplete.setEnabled(appSettingsState.autocompleteEnabled);
+    autocompleteInstances.set(terminalId, autocomplete);
+
+    // Listen for settings changes
+    if (typeof window !== 'undefined') {
+      window.addEventListener('settings-changed', () => {
+        autocomplete?.setEnabled(appSettingsState.autocompleteEnabled);
+      });
+    }
+  }
   
-  return { terminal, fitAddon };
+  return { terminal, fitAddon, autocomplete };
 }
 
 /**
@@ -76,9 +197,10 @@ export function setupTerminalResizeObserver(
 export async function initializeSSHTerminal(
   element: HTMLDivElement,
   connectionId: string,
-  terminalId: string
-): Promise<{ terminal: Terminal; fitAddon: FitAddon; resizeObserver: ResizeObserver }> {
-  const { terminal, fitAddon } = createTerminalInstance(element);
+  terminalId: string,
+  tabId?: string
+): Promise<{ terminal: Terminal; fitAddon: FitAddon; resizeObserver: ResizeObserver; autocomplete?: TerminalAutocomplete }> {
+  const { terminal, fitAddon, autocomplete } = createTerminalInstance(element, terminalId, false);
   
   // Send initial resize to backend
   await resizeTerminal(connectionId, terminalId, terminal.cols, terminal.rows);
@@ -86,7 +208,42 @@ export async function initializeSSHTerminal(
   // Handle terminal input (user typing)
   terminal.onData(async (data) => {
     try {
-      await sendTerminalInput(connectionId, terminalId, data);
+      // Handle autocomplete navigation
+      if (autocomplete?.isVisible()) {
+        if (data === '\x1b[A') { // Up arrow
+          autocomplete.moveSelection('up');
+          return;
+        }
+        if (data === '\x1b[B') { // Down arrow
+          autocomplete.moveSelection('down');
+          return;
+        }
+        if (data === '\t') { // Tab - accept suggestion
+          const completion = autocomplete.accept();
+          if (completion) {
+            // Type the completion
+            await sendTerminalInput(connectionId, terminalId, completion);
+            // Update buffer with completion
+            const buffer = lineBuffers.get(terminalId) || '';
+            lineBuffers.set(terminalId, buffer + completion);
+            return;
+          }
+        }
+        if (data === '\x1b') { // Escape - hide autocomplete
+          autocomplete.hide();
+          return;
+        }
+      }
+
+      const result = processInputForHanaMention(terminalId, data, tabId);
+      
+      // Update autocomplete with current buffer
+      const buffer = lineBuffers.get(terminalId) || '';
+      autocomplete?.updateBuffer(buffer);
+      
+      if (result.shouldSend) {
+        await sendTerminalInput(connectionId, terminalId, result.data);
+      }
     } catch (error) {
       console.error("Error sending terminal input:", error);
     }
@@ -103,30 +260,35 @@ export async function initializeSSHTerminal(
   
   const resizeObserver = setupTerminalResizeObserver(element, fitAddon, terminal);
   
-  return { terminal, fitAddon, resizeObserver };
+  return { terminal, fitAddon, resizeObserver, autocomplete };
 }
 
 /**
  * Initialize local PTY terminal
  */
 export async function initializeLocalTerminal(
-  element: HTMLDivElement
+  element: HTMLDivElement,
+  tabId?: string
 ): Promise<{ 
   terminal: Terminal; 
   fitAddon: FitAddon; 
   resizeObserver: ResizeObserver; 
   ptyId: string;
   unlisten: UnlistenFn;
+  autocomplete?: TerminalAutocomplete;
 }> {
   await new Promise((resolve) => setTimeout(resolve, 50));
   
-  const { terminal, fitAddon } = createTerminalInstance(element);
-  
-  // Create local PTY session
+  // Create PTY first to get the ID
   const ptyId = await invoke<string>("create_local_pty", {
-    cols: terminal.cols,
-    rows: terminal.rows,
+    cols: 80,
+    rows: 24,
   });
+
+  const { terminal, fitAddon, autocomplete } = createTerminalInstance(element, ptyId, true);
+  
+  // Resize PTY to match terminal
+  await invoke("resize_pty", { ptyId, cols: terminal.cols, rows: terminal.rows });
   
   // Listen to PTY output events
   const unlisten = await listen<{ ptyId: string; data: number[] }>(
@@ -151,7 +313,42 @@ export async function initializeLocalTerminal(
   // Handle terminal input (user typing)
   terminal.onData(async (data) => {
     try {
-      await invoke("write_to_pty", { ptyId, data });
+      // Handle autocomplete navigation
+      if (autocomplete?.isVisible()) {
+        if (data === '\x1b[A') { // Up arrow
+          autocomplete.moveSelection('up');
+          return;
+        }
+        if (data === '\x1b[B') { // Down arrow
+          autocomplete.moveSelection('down');
+          return;
+        }
+        if (data === '\t') { // Tab - accept suggestion
+          const completion = autocomplete.accept();
+          if (completion) {
+            // Type the completion
+            await invoke("write_to_pty", { ptyId, data: completion });
+            // Update buffer with completion
+            const buffer = lineBuffers.get(ptyId) || '';
+            lineBuffers.set(ptyId, buffer + completion);
+            return;
+          }
+        }
+        if (data === '\x1b') { // Escape - hide autocomplete
+          autocomplete.hide();
+          return;
+        }
+      }
+
+      const result = processInputForHanaMention(ptyId, data, tabId);
+      
+      // Update autocomplete with current buffer
+      const buffer = lineBuffers.get(ptyId) || '';
+      autocomplete?.updateBuffer(buffer);
+      
+      if (result.shouldSend) {
+        await invoke("write_to_pty", { ptyId, data: result.data });
+      }
     } catch (error) {
       console.error("Error sending PTY input:", error);
     }
@@ -168,7 +365,7 @@ export async function initializeLocalTerminal(
   
   const resizeObserver = setupTerminalResizeObserver(element, fitAddon, terminal);
   
-  return { terminal, fitAddon, resizeObserver, ptyId, unlisten };
+  return { terminal, fitAddon, resizeObserver, ptyId, unlisten, autocomplete };
 }
 
 /**
@@ -227,7 +424,17 @@ export async function initializeSerialTerminal(
 /**
  * Clean up terminal resources
  */
-export function cleanupTerminal(terminal: Terminal | null, resizeObserver?: ResizeObserver) {
+export function cleanupTerminal(terminal: Terminal | null, resizeObserver?: ResizeObserver, terminalId?: string) {
+  if (terminalId) {
+    // Clean up autocomplete
+    const autocomplete = autocompleteInstances.get(terminalId);
+    if (autocomplete) {
+      autocomplete.destroy();
+      autocompleteInstances.delete(terminalId);
+    }
+    // Clean up line buffer
+    clearTerminalLineBuffer(terminalId);
+  }
   if (terminal) {
     terminal.dispose();
   }

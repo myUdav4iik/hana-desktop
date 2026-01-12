@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Settings as SettingsIcon, Plus, Trash2, Globe, Pencil, Check } from "@lucide/svelte";
+  import { Settings as SettingsIcon, Plus, Trash2, Globe, Pencil, Check, Terminal, Sparkles } from "@lucide/svelte";
   import { fade, slide } from "svelte/transition";
   import Button from "../ui/Button.svelte";
   import Input from "../ui/Input.svelte";
   import { customModelsState } from "../../states/models.svelte";
+  import { appSettingsState } from "../../states/settings.svelte";
 
   // Props
   let { isPinned = false }: { isPinned?: boolean } = $props();
@@ -25,6 +26,16 @@
   ];
 
   let activeTab = $state<TabId>("general");
+
+  // ============================================
+  // General Settings State
+  // ============================================
+  
+  let autocompleteEnabled = $derived(appSettingsState.autocompleteEnabled);
+
+  function toggleAutocomplete() {
+    appSettingsState.setAutocompleteEnabled(!autocompleteEnabled);
+  }
 
   // ============================================
   // Custom Models State (for Models tab)
@@ -177,9 +188,46 @@
     <!-- General Tab -->
     <!-- ============================================ -->
     {#if activeTab === "general"}
-      <div class="flex flex-col items-center justify-center py-12 text-center" in:fade={{ duration: 100 }}>
-        <SettingsIcon class="size-8 text-muted-foreground/20 mb-3" />
-        <p class="text-xs text-muted-foreground">More settings coming soon</p>
+      <div class="space-y-4" in:fade={{ duration: 100 }}>
+        <!-- Terminal Section -->
+        <div class="space-y-3">
+          <div class="flex items-center gap-2">
+            <Terminal class="size-3.5 text-muted-foreground" />
+            <span class="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Terminal</span>
+          </div>
+          
+          <!-- Autocomplete Toggle -->
+          <div class="p-3 rounded-lg border border-border hover:border-border/80 transition-colors">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex-1">
+                <div class="flex items-center gap-2">
+                  <Sparkles class="size-3.5 text-blue-400" />
+                  <span class="text-xs font-medium text-foreground">Command Autocomplete</span>
+                </div>
+                <p class="text-[10px] text-muted-foreground mt-1.5 leading-relaxed">
+                  Show Fig-style autocomplete suggestions as you type commands. Supports common Unix/Linux commands, Windows commands, git, docker, npm, and more. Type <span class="text-blue-400 font-medium">@hana</span> to ask the AI assistant.
+                </p>
+              </div>
+              <button
+                onclick={toggleAutocomplete}
+                aria-label={autocompleteEnabled ? "Disable autocomplete" : "Enable autocomplete"}
+                class="relative w-9 h-5 rounded-full transition-colors shrink-0 {autocompleteEnabled ? 'bg-primary/80' : 'bg-muted-foreground/30'}"
+              >
+                <div 
+                  class="absolute top-0.5 size-4 rounded-full shadow-sm transition-transform {autocompleteEnabled ? 'bg-white translate-x-4' : 'bg-foreground/80 translate-x-0.5'}"
+                ></div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- More settings placeholder -->
+        <div class="pt-4 border-t border-border/50">
+          <div class="flex flex-col items-center justify-center py-6 text-center">
+            <SettingsIcon class="size-6 text-muted-foreground/20 mb-2" />
+            <p class="text-[10px] text-muted-foreground">More settings coming soon</p>
+          </div>
+        </div>
       </div>
 
     <!-- ============================================ -->

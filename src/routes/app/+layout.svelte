@@ -63,6 +63,15 @@
       setPreference("activePanel", e.detail);
     };
     window.addEventListener('navigate-to-panel', handleNavigateToPanel as EventListener);
+    
+    // Listen for @hana mentions from terminal
+    const handleHanaMention = (e: CustomEvent<{ message: string; terminalId: string; tabId?: string }>) => {
+      // Open AI panel
+      activePanel = "ai";
+      setPreference("activePanel", "ai");
+      // The AI panel will listen for this event to receive the message
+    };
+    window.addEventListener('hana-mention', handleHanaMention as EventListener);
   });
 
   let resizing = false;

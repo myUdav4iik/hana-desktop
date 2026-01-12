@@ -515,10 +515,33 @@
 		};
 		window.addEventListener('custom-models-changed', handleModelsChanged);
 		
+		// Listen for @hana mentions from terminal
+		const handleHanaMention = (e: CustomEvent<{ message: string; terminalId: string; tabId?: string }>) => {
+			const { message, tabId } = e.detail;
+			
+			// Auto-select the terminal that mentioned @hana
+			if (tabId && connectedTerminals.find(t => t.id === tabId)) {
+				selectedTerminalTabId = tabId;
+			}
+			
+			// If there's a message, set it in the input and optionally auto-send
+			if (message) {
+				inputValue = message;
+				// Auto-send after a short delay to let the session initialize
+				setTimeout(() => {
+					if (isConnected && sessionActive && selectedModel) {
+						handleSubmit();
+					}
+				}, 300);
+			}
+		};
+		window.addEventListener('hana-mention', handleHanaMention as EventListener);
+		
 		return () => {
 			window.removeEventListener('focus', handleFocus);
 			window.removeEventListener('login-state-changed', handleLoginStateChanged as EventListener);
 			window.removeEventListener('custom-models-changed', handleModelsChanged);
+			window.removeEventListener('hana-mention', handleHanaMention as EventListener);
 		};
 	});
 	
