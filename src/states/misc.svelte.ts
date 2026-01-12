@@ -25,3 +25,10 @@ export const isResizingState = $state({
     this.value = _value;
   }
 });
+
+export const addHostDialogState = $state({
+  value: true,
+  set(_value: boolean) {
+    this.value = _value;
+  }
+});

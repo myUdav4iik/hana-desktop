@@ -239,7 +239,7 @@
       fontFamily: "'JetBrains Mono', monospace",
       fontSize: 14,
       theme: {
-        background: "#1f1f1f",
+        background: "#161616",
         foreground: "#ffffff",
         cursor: "#ffffff",
         cursorAccent: "#000000",
@@ -911,8 +911,8 @@
       </div>
     </div>
   {:else if tab.internalState?.currentView === "terminal" || tab.internalState?.currentView === "local-terminal"}
-    <!-- Terminal view (SSH or Local) -->
-    <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
+    <!-- Terminal view -->
+    <div class="h-full relative flex flex-col bg-background overflow-hidden">
       <!-- AI control indicator popup -->
       <div
         class="blur-lg absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none"
@@ -1204,19 +1204,19 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: #1f1f1f;
+    background: var(--color-background);
   }
   .terminal-container :global(.xterm) {
     height: 100%;
     width: 100%;
-    background: #1f1f1f;
+    background: var(--color-background);
   }
   .terminal-container :global(.xterm-viewport) {
     overflow-y: auto !important;
-    background: #1f1f1f !important;
+    background: var(--color-background) !important;
   }
   .terminal-container :global(.xterm-screen) {
-    background: #1f1f1f;
+    background: var(--color-background);
   }
   .terminal-container :global(.xterm-viewport::-webkit-scrollbar) {
     width: 8px;

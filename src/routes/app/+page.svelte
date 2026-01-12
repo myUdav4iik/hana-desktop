@@ -8,6 +8,7 @@
   import { createVaultDialogState } from "../../states/misc.svelte";
   import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState, vaultInitializingState } from "../../states/vaults.svelte";
   import type { Host } from "$lib/vaults";
+  import AddHostDialog from "../../components/hosts/AddHostDialog.svelte";
 
   // Get the parent layout context for creating new tabs
   const createNewTerminalTab = getContext<(connectionInfo?: any) => void>('createNewTerminalTab');
@@ -224,3 +225,5 @@
     </div>
   {/if}
 </div>
+
+<AddHostDialog />

@@ -112,6 +112,7 @@
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
+    --color-accent: var(--accent);
     --color-titlebar-background: var(--titlebar-background);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
@@ -128,9 +129,10 @@
 }
 
 :root {
-    --background: #1f1f1f;
+    --background: #161616;
     --foreground: white;
-    --titlebar-background: #0e0e0e;
+    --accent: #202020;
+    --titlebar-background: #000000;
     --primary: #ffffff;
     --primary-foreground: #000000;
     --secondary: #4a4a4a;
@@ -139,7 +141,7 @@
     --muted-foreground: #b0b0b0;
     --tab: transparent;
     --tab-foreground: white;
-    --tab-accent: #333333;
+    --tab-accent: #424242;
     --tab-accent-foreground: white;
     --ring: var(--secondary);
     --border: oklch(1 0 0 / 0.2);

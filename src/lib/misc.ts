@@ -11,9 +11,10 @@ import {
 import Account from "../components/side-panels/Account.svelte";
 import { load } from "@tauri-apps/plugin-store";
 import AI from "../components/side-panels/AI.svelte";
+import Hosts from "../components/side-panels/Hosts.svelte";
 
 export const sidebarViews = [
-  { id: "hosts", icon: Server, title: "Hosts" },
+  { id: "hosts", icon: Server, title: "Hosts", component: Hosts },
   { id: "credentials", icon: Key, title: "Credentials" },
   { id: "files", icon: FolderOpen, title: "Files" },
   { id: "ai", icon: Sparkles, title: "Assistant", component: AI },

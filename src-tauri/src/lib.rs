@@ -28,18 +28,19 @@ use tauri::{
     Emitter, Manager, TitleBarStyle, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_store::StoreExt;
 use tokio::sync::Mutex;
 
+mod agent;
 mod commands;
 mod oauth;
 mod ssh;
 mod utils;
 mod vault;
-mod agent;
 
+use commands::agent_commands::AgentManagerState;
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
-use commands::agent_commands::AgentManagerState;
 use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
 use oauth::OAuthConfig;
@@ -118,13 +119,31 @@ fn open_default_window(app: &tauri::AppHandle) {
             .unwrap()
             .show()
             .unwrap();
-        return
+        return;
     }
+
+    let store = app
+        .store("preferences.json")
+        .map_err(|e| hana_vault::VaultError::NotFound(e.to_string()));
+
+    let width = store
+        .as_ref()
+        .ok()
+        .and_then(|s| s.get("windowSizeX"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1150.0);
+
+    let height = store
+        .as_ref()
+        .ok()
+        .and_then(|s| s.get("windowSizeY"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(650.0);
 
     #[cfg(target_os = "macos")]
     let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Hana")
-        .inner_size(1000.0, 600.0)
+        .inner_size(width, height)
         .min_inner_size(700.0, 445.0)
         .resizable(true)
         .decorations(true)
@@ -136,7 +155,7 @@ fn open_default_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "windows")]
     let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Hana")
-        .inner_size(1150.0, 650.0)
+        .inner_size(width, height)
         .min_inner_size(700.0, 445.0)
         .resizable(true)
         .decorations(false)
@@ -145,7 +164,7 @@ fn open_default_window(app: &tauri::AppHandle) {
     #[cfg(any(windows, target_os = "linux"))]
     let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Hana")
-        .inner_size(1150.0, 650.0)
+        .inner_size(width, height)
         .min_inner_size(700.0, 445.0)
         .resizable(true)
         .decorations(false)
@@ -174,16 +193,23 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
-        .on_menu_event(|app, event| {
-            match event.id().as_ref() {
-                "quit" => {
-                    app.exit(0);
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Resized(size) => {
+                if let Ok(store) = window.app_handle().store("local_vaults_index.json") {
+                    store.set("windowSizeX", size.width);
+                    store.set("windowSizeY", size.height);
                 }
-                "open" => {
-                    open_default_window(app);
-                }
-                _ => {}
             }
+            _ => {}
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit" => {
+                app.exit(0);
+            }
+            "open" => {
+                open_default_window(app);
+            }
+            _ => {}
         })
         .setup(|app| {
             use tauri::Manager;
@@ -343,7 +369,7 @@ pub fn run() {
                 has_visible_windows,
                 ..
             } => {
-                if !has_visible_windows  {
+                if !has_visible_windows {
                     open_default_window(&_app_handle);
                 }
             }
