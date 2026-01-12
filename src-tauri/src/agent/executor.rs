@@ -13,7 +13,9 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 /// Number of recent messages to keep untruncated
-const KEEP_RECENT_MESSAGES: usize = 10;
+/// Number of recent messages to keep un-truncated in conversation history
+/// This represents ~3 user/assistant exchanges, which is usually enough context
+const KEEP_RECENT_MESSAGES: usize = 6;
 
 /// Configuration for an agent
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -338,6 +340,22 @@ impl Agent {
 
                 let result = self.tools.execute(&tool_call, ctx).await;
                 
+                // Check for cancellation AFTER tool execution
+                if let Some(cancel_flag) = &ctx.cancel_flag {
+                    if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        let error = "Run cancelled by user".to_string();
+                        let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                        return AgentRunResult {
+                            output: String::new(),
+                            messages,
+                            usage,
+                            run_id,
+                            success: false,
+                            error: Some(error),
+                        };
+                    }
+                }
+                
                 match result {
                     Ok(output) => {
                         let _ = event_tx.send(AgentStreamEvent::ToolResult {
@@ -348,7 +366,19 @@ impl Agent {
                         messages.push(Message::tool_result(&tool_call.id, output));
                     }
                     Err(e) => {
+                        // If cancelled, don't continue with more tool calls
                         let error = e.to_string();
+                        if error.contains("Cancelled") {
+                            let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                            return AgentRunResult {
+                                output: String::new(),
+                                messages,
+                                usage,
+                                run_id,
+                                success: false,
+                                error: Some(error),
+                            };
+                        }
                         let _ = event_tx.send(AgentStreamEvent::ToolResult {
                             tool_call_id: tool_call.id.clone(),
                             result: error.clone(),
@@ -391,8 +421,8 @@ impl AgentBuilder {
     }
 
     /// Use Hana proxy with OAuth token
-    pub fn with_hana_proxy(mut self, oauth_token: Option<String>) -> Self {
-        self.client_config = ClientConfig::with_hana_proxy(oauth_token);
+    pub fn with_hana_proxy(mut self, oauth_token: Option<String>, model: impl Into<String>) -> Self {
+        self.client_config = ClientConfig::with_hana_proxy(oauth_token, model);
         self
     }
 

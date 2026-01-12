@@ -1,6 +1,9 @@
 <script lang="ts">
   import { Server } from "@lucide/svelte";
 
+  // Props
+  let { isPinned = false }: { isPinned?: boolean } = $props();
+
   const hosts = [
     {
       id: "host1",

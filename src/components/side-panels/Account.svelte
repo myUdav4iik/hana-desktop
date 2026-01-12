@@ -14,6 +14,9 @@
   import { fade } from "svelte/transition";
   import Button from "../ui/Button.svelte";
 
+  // Props
+  let { isPinned = false }: { isPinned?: boolean } = $props();
+
   let userInfo = $state<UserInfo | null>(null);
   let isLoggedIn = $state<boolean>(false);
   let isRefreshing = $state(false);
@@ -44,6 +47,8 @@
     console.log("[SUCCESS] OAuth login successful:", info);
     userInfo = info;
     isLoggedIn = true;
+    // Notify other components of login state change
+    window.dispatchEvent(new CustomEvent('login-state-changed', { detail: { isLoggedIn: true } }));
   }
 
   function handleOAuthError(error: string) {
@@ -84,6 +89,8 @@
       await logout();
       userInfo = null;
       isLoggedIn = false;
+      // Notify other components of login state change
+      window.dispatchEvent(new CustomEvent('login-state-changed', { detail: { isLoggedIn: false } }));
     } catch (error) {
       console.error("Failed to logout:", error);
     }

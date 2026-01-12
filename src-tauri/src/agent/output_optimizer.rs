@@ -242,12 +242,29 @@ fn is_progress_line(line: &str) -> bool {
 }
 
 /// Maximum characters to keep in old tool results
-const MAX_OLD_TOOL_RESULT_LENGTH: usize = 500;
+const MAX_OLD_TOOL_RESULT_LENGTH: usize = 300;
 
-/// Optimize message history by truncating old tool results
+/// Maximum characters to keep in old assistant messages
+const MAX_OLD_ASSISTANT_LENGTH: usize = 400;
+
+/// Regex to match hana-ui code blocks
+static HANA_UI_REGEX: OnceLock<Regex> = OnceLock::new();
+
+fn get_hana_ui_regex() -> &'static Regex {
+    HANA_UI_REGEX.get_or_init(|| {
+        Regex::new(r"```hana-ui[\s\S]*?```").unwrap()
+    })
+}
+
+/// Strip hana-ui blocks from content (they're rendered separately in the UI)
+fn strip_ui_blocks(content: &str) -> String {
+    get_hana_ui_regex().replace_all(content, "[UI component]").to_string()
+}
+
+/// Optimize message history by truncating old tool results and assistant messages
 /// 
-/// This keeps recent messages (last N) intact but truncates older tool results
-/// to reduce token usage. Only tool result contents are truncated, not user/assistant messages.
+/// This keeps recent messages (last N) intact but truncates older messages
+/// to reduce token usage. UI components are stripped from old assistant messages.
 pub fn optimize_message_history(
     messages: &mut Vec<crate::agent::types::Message>,
     keep_recent: usize,
@@ -267,23 +284,46 @@ pub fn optimize_message_history(
             break;
         }
         
-        // Only truncate tool results
-        if let Message::ToolResult(tool_result) = msg {
-            if tool_result.content.len() > MAX_OLD_TOOL_RESULT_LENGTH {
-                // Keep first part and add truncation notice
-                let truncate_at = tool_result.content
-                    .char_indices()
-                    .take_while(|(i, _)| *i < MAX_OLD_TOOL_RESULT_LENGTH)
-                    .last()
-                    .map(|(i, c)| i + c.len_utf8())
-                    .unwrap_or(MAX_OLD_TOOL_RESULT_LENGTH);
-                
-                tool_result.content = format!(
-                    "{}... [truncated - {} chars total]",
-                    &tool_result.content[..truncate_at],
-                    tool_result.content.len()
-                );
+        match msg {
+            // Truncate old tool results aggressively
+            Message::ToolResult(tool_result) => {
+                if tool_result.content.len() > MAX_OLD_TOOL_RESULT_LENGTH {
+                    let truncate_at = tool_result.content
+                        .char_indices()
+                        .take_while(|(i, _)| *i < MAX_OLD_TOOL_RESULT_LENGTH)
+                        .last()
+                        .map(|(i, c)| i + c.len_utf8())
+                        .unwrap_or(MAX_OLD_TOOL_RESULT_LENGTH);
+                    
+                    tool_result.content = format!(
+                        "{}... [truncated]",
+                        &tool_result.content[..truncate_at]
+                    );
+                }
             }
+            // Truncate old assistant messages and strip UI components
+            Message::Assistant(assistant) => {
+                if let Some(ref mut content) = assistant.content {
+                    // First, strip UI blocks (they're rendered in the UI, not needed in history)
+                    *content = strip_ui_blocks(content);
+                    
+                    // Then truncate if still too long
+                    if content.len() > MAX_OLD_ASSISTANT_LENGTH {
+                        let truncate_at = content
+                            .char_indices()
+                            .take_while(|(i, _)| *i < MAX_OLD_ASSISTANT_LENGTH)
+                            .last()
+                            .map(|(i, c)| i + c.len_utf8())
+                            .unwrap_or(MAX_OLD_ASSISTANT_LENGTH);
+                        
+                        *content = format!(
+                            "{}... [response truncated]",
+                            &content[..truncate_at]
+                        );
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

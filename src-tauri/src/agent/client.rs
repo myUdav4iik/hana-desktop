@@ -37,11 +37,11 @@ impl Default for ClientConfig {
 
 impl ClientConfig {
     /// Create config for Hana proxy with OAuth token
-    pub fn with_hana_proxy(oauth_token: Option<String>) -> Self {
+    pub fn with_hana_proxy(oauth_token: Option<String>, model: impl Into<String>) -> Self {
         Self {
             api_base_url: "http://localhost:3100".to_string(),
             api_key: oauth_token,
-            model: "default".to_string(), // Server decides the model
+            model: model.into(), // 'conductor' or 'conductor-max'
             timeout_secs: 120,
             is_hana_proxy: true,
         }
@@ -86,6 +86,8 @@ pub struct ChatCompletionRequest {
     pub temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_completion_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -225,6 +227,37 @@ impl OpenAIClient {
         }).collect()
     }
 
+    /// Normalize the API URL to always end with /chat/completions
+    fn normalize_api_url(base_url: &str) -> String {
+        let url = base_url.trim_end_matches('/');
+        
+        // Already ends with /chat/completions
+        if url.ends_with("/chat/completions") {
+            return url.to_string();
+        }
+        
+        // Ends with /v1 or similar version path - append /chat/completions
+        if url.ends_with("/v1") || url.ends_with("/v2") || url.ends_with("/v3") || url.ends_with("/v4") {
+            return format!("{}/chat/completions", url);
+        }
+        
+        // Check if it's a base URL like https://api.openai.com - append /v1/chat/completions
+        // But if it already has a path like /api/paas/v4, just append /chat/completions
+        if url.contains("/v1/") || url.contains("/v2/") || url.contains("/v3/") || url.contains("/v4/") {
+            // Has version in path but doesn't end with it, append /chat/completions
+            return format!("{}/chat/completions", url);
+        }
+        
+        // Default: assume it needs /v1/chat/completions
+        format!("{}/v1/chat/completions", url)
+    }
+
+    /// Check if a model is a GPT-5 variant (uses max_completion_tokens instead of max_tokens)
+    fn is_gpt5_model(model: &str) -> bool {
+        let model_lower = model.to_lowercase();
+        model_lower.contains("gpt-5") || model_lower.contains("gpt5")
+    }
+
     /// Make a chat completion request
     pub async fn chat_completion(
         &self,
@@ -232,13 +265,28 @@ impl OpenAIClient {
         tools: Option<&[ToolDefinition]>,
         settings: &ModelSettings,
     ) -> Result<(AssistantMessage, RequestUsage), ClientError> {
-        let url = format!("{}/v1/chat/completions", self.config.api_base_url);
+        let url = Self::normalize_api_url(&self.config.api_base_url);
+
+        // GPT-5 models have restrictions: no max_tokens (use max_completion_tokens), no custom temperature
+        let is_gpt5 = Self::is_gpt5_model(&self.config.model);
+        
+        let (max_tokens, max_completion_tokens) = if is_gpt5 {
+            // GPT-5 models use max_completion_tokens
+            (None, settings.max_tokens)
+        } else {
+            // Other models use max_tokens
+            (settings.max_tokens, None)
+        };
+
+        // GPT-5 models only support temperature=1 (default), so don't send it
+        let temperature = if is_gpt5 { None } else { settings.temperature };
 
         let request = ChatCompletionRequest {
             model: self.config.model.clone(),
             messages: self.messages_to_api(messages),
-            temperature: settings.temperature,
-            max_tokens: settings.max_tokens,
+            temperature,
+            max_tokens,
+            max_completion_tokens,
             stream: Some(false),
             tools: tools.map(|t| self.tools_to_api(t)),
         };

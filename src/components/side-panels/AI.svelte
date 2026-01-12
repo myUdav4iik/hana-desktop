@@ -8,12 +8,17 @@
 	import GenerativeUIRenderer from "../generative-ui/GenerativeUIRenderer.svelte";
 	import { tick, onDestroy, onMount } from "svelte";
 	import { tabsState } from "../../states/tabs.svelte";
+	import { customModelsState, type CustomModel } from "../../states/models.svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 	import { marked } from "marked";
 	import katex from "katex";
-	import { checkAIAvailable, type AIAvailability } from "../../lib/agent-service";
+	import { checkAIAvailable, getAIConfig, setAIConfig, type AIAvailability, type AIConfig } from "../../lib/agent-service";
 	import { openURL } from "../../lib/misc";
+	import { validateSession } from "../../lib/auth";
+
+	// Props
+	let { isPinned = false }: { isPinned?: boolean } = $props();
 
 	// Configure marked for safe rendering with KaTeX math support
 	marked.setOptions({
@@ -179,6 +184,13 @@
 		return tabsState.getTerminalInfo(selectedTerminalTabId);
 	}
 
+	type MessageUsage = {
+		inputTokens: number;
+		outputTokens: number;
+		requests: number;
+		toolCalls: number;
+	};
+
 	type Message = {
 		id: string;
 		role: "user" | "assistant" | "tool";
@@ -187,6 +199,11 @@
 		toolCallId?: string;
 		isError?: boolean;
 		isStreaming?: boolean;
+		modelId?: ModelSelection; // Track which model was used for this message
+		modelName?: string; // Display name of the model
+		isCustomModel?: boolean; // Whether this was a custom model
+		isSystemMessage?: boolean; // Whether this is a system/greeting message from Hana itself
+		usage?: MessageUsage; // Token usage stats for BYOK models
 	};
 
 	// Per-terminal chat histories
@@ -310,23 +327,126 @@
 	let pendingExternalUrl = $state<string | null>(null);
 	let pendingExternalDomain = $state<string | null>(null);
 
-	type ModelId = 'conductor' | 'conductor-max';
+	// Model types: 'conductor' and 'conductor-max' are Hana built-in, custom models use 'custom:<id>'
+	type HanaModelId = 'conductor' | 'conductor-max';
+	type ModelSelection = HanaModelId | `custom:${string}`;
 
-	const modelInfo: Record<ModelId, { name: string; provider: 'hana'; usage: string; capabilities: string }> = {
-		'conductor': { name: 'conductor', provider: 'hana', usage: '1x', capabilities: 'Generative UI, command execution' },
-		'conductor-max': { name: 'conductor-max', provider: 'hana', usage: '2x', capabilities: 'Generative UI, command execution, SFTP file operations, multimodal' },
+	const hanaModelInfo: Record<HanaModelId, { name: string; usage: string; description: string }> = {
+		'conductor': { name: 'conductor', usage: '1x', description: 'Fast assistant for terminal commands and visual data' },
+		'conductor-max': { name: 'conductor-max', usage: '2x', description: 'Advanced model with file operations and deep reasoning' },
 	};
 
-	let selectedModel = $state<ModelId>('conductor');
+	let selectedModel = $state<ModelSelection | null>('conductor');
 	let showModelDropdown = $state(false);
+	let aiConfig = $state<AIConfig | null>(null);
+	let isLoggedIn = $state<boolean>(true); // Assume logged in until verified
 	
-	function getSelectedModelInfo() {
-		return modelInfo[selectedModel];
+	// Get custom models reactively
+	let customModels = $derived(customModelsState.models);
+	
+	function isHanaModel(model: ModelSelection): model is HanaModelId {
+		return model === 'conductor' || model === 'conductor-max';
 	}
 	
-	function selectModel(model: ModelId) {
+	function getCustomModelId(model: ModelSelection): string | null {
+		if (model.startsWith('custom:')) {
+			return model.slice(7);
+		}
+		return null;
+	}
+	
+	function getSelectedModelInfo(): { name: string; usage: string; description: string; isCustom: boolean } | null {
+		if (!selectedModel) return null;
+		if (isHanaModel(selectedModel)) {
+			return { ...hanaModelInfo[selectedModel], isCustom: false };
+		}
+		const customId = getCustomModelId(selectedModel);
+		const customModel = customId ? customModelsState.getModel(customId) : null;
+		if (customModel) {
+			return { 
+				name: customModel.name, 
+				usage: 'BYOK', 
+				description: customModel.model,
+				isCustom: true,
+			};
+		}
+		return { name: 'Unknown', usage: '', description: '', isCustom: false };
+	}
+	
+	async function selectModel(model: ModelSelection) {
+		// Block Hana model selection if not logged in
+		if (!isLoggedIn && isHanaModel(model)) {
+			return;
+		}
+		
+		const previousModel = selectedModel;
 		selectedModel = model;
 		showModelDropdown = false;
+		
+		// Update backend config based on model selection
+		const isCustom = !isHanaModel(model);
+		const customId = getCustomModelId(model);
+		const customModel = customId ? customModelsState.getModel(customId) : null;
+		
+		const newConfig: AIConfig = {
+			useHanaProxy: !isCustom,
+			customApiUrl: customModel?.endpoint || null,
+			customApiKey: customModel?.apiKey || null,
+			// For Hana proxy: send 'conductor' or 'conductor-max', for BYOK: send actual model name
+			model: isCustom ? (customModel?.model || 'gpt-4o') : model,
+			temperature: 0.7,
+			maxTokens: 4096,
+		};
+		
+		try {
+			await setAIConfig(newConfig);
+			aiConfig = newConfig;
+			
+			// If we have an active session, restart it to use the new model
+			if (sessionActive && selectedTerminalTabId) {
+				const terminalInfo = getSelectedTerminalInfo();
+				if (terminalInfo?.terminalId && terminalInfo?.connectionId) {
+					await restartAgentSession(terminalInfo.terminalId, terminalInfo.connectionId, selectedTerminalTabId);
+				}
+			}
+		} catch (error) {
+			console.error("Failed to update AI config:", error);
+			// Revert selection on error
+			selectedModel = previousModel;
+		}
+	}
+	
+	async function restartAgentSession(terminalId: string, connectionId: string, tabId: string) {
+		// Stop existing session
+		try {
+			await invoke("stop_agent_session", { terminalId });
+		} catch (e) {
+			console.error("Error stopping agent session:", e);
+		}
+		
+		// Clear session state but keep messages
+		activeSessionTerminalId = null;
+		sessionActive = false;
+		
+		// Restart session
+		const tab = tabsState.tabs.find(t => t.id === tabId);
+		const termType = connectionId === "local" ? "local" : "ssh";
+		const osInfo = termType === "local" 
+			? (navigator.platform || "Unknown") 
+			: (tab?.internalState?.connectedHost || "Remote server");
+		
+		try {
+			await invoke("start_agent_session", { 
+				terminalId, 
+				connectionId,
+				terminalType: termType,
+				osInfo
+			});
+			activeSessionTerminalId = tabId;
+			sessionActive = true;
+		} catch (e) {
+			console.error("Error restarting agent session:", e);
+		}
 	}
 
 	// Stop/cancel state - when true, ignore incoming events
@@ -339,13 +459,117 @@
 	// Accumulate render_ui results during a run
 	let pendingUIComponents = $state<string[]>([]);
 
-	// Check AI availability on mount
-	onMount(async () => {
-		await refreshAIAvailability();
+	// Check AI availability on mount and set up config refresh
+	onMount(() => {
+		// Initial load
+		checkLoginAndSetupModels().then(() => {
+			loadAIConfig().then(() => refreshAIAvailability());
+		});
+		
+		// Reload config when window regains focus (user may have changed settings)
+		const handleFocus = async () => {
+			await checkLoginAndSetupModels();
+			loadAIConfig();
+		};
+		window.addEventListener('focus', handleFocus);
+		
+		// Listen for login state changes from Account panel
+		const handleLoginStateChanged = (e: CustomEvent<{ isLoggedIn: boolean }>) => {
+			isLoggedIn = e.detail.isLoggedIn;
+			if (isLoggedIn) {
+				// User just logged in - select conductor if no model selected
+				if (!selectedModel) {
+					selectModel('conductor');
+				}
+			} else {
+				// User just logged out - switch to BYOK or null
+				if (selectedModel && isHanaModel(selectedModel)) {
+					const firstCustom = customModelsState.models[0];
+					if (firstCustom) {
+						selectModel(`custom:${firstCustom.id}`);
+					} else {
+						selectedModel = null;
+					}
+				}
+			}
+		};
+		window.addEventListener('login-state-changed', handleLoginStateChanged as EventListener);
+		
+		// Listen for custom models changes (instant update from settings)
+		const handleModelsChanged = () => {
+			// If currently selected model was deleted, handle appropriately
+			if (selectedModel?.startsWith('custom:')) {
+				const customId = getCustomModelId(selectedModel);
+				if (customId && !customModelsState.getModel(customId)) {
+					// Model was deleted - select first available BYOK model or conductor if logged in
+					const firstCustom = customModelsState.models[0];
+					if (firstCustom) {
+						selectModel(`custom:${firstCustom.id}`);
+					} else if (isLoggedIn) {
+						selectModel('conductor');
+					} else {
+						selectedModel = null;
+					}
+				}
+			}
+		};
+		window.addEventListener('custom-models-changed', handleModelsChanged);
+		
+		return () => {
+			window.removeEventListener('focus', handleFocus);
+			window.removeEventListener('login-state-changed', handleLoginStateChanged as EventListener);
+			window.removeEventListener('custom-models-changed', handleModelsChanged);
+		};
 	});
+	
+	// Navigate to account panel for login
+	function goToAccountPanel() {
+		showModelDropdown = false;
+		window.dispatchEvent(new CustomEvent('navigate-to-panel', { detail: 'account' }));
+	}
+	
+	// Check login status and update model selection if needed
+	async function checkLoginAndSetupModels() {
+		try {
+			isLoggedIn = await validateSession();
+			
+			if (!isLoggedIn) {
+				// Not logged in - can only use BYOK models
+				if (selectedModel && isHanaModel(selectedModel)) {
+					// Currently have a Hana model selected - switch to first BYOK or null
+					const firstCustom = customModelsState.models[0];
+					if (firstCustom) {
+						await selectModel(`custom:${firstCustom.id}`);
+					} else {
+						selectedModel = null;
+					}
+				}
+			} else {
+				// Logged in - ensure we have a model selected
+				if (!selectedModel) {
+					selectedModel = 'conductor';
+				}
+			}
+		} catch (error) {
+			console.error("Failed to check login status:", error);
+			isLoggedIn = false;
+		}
+	}
+
+	async function loadAIConfig() {
+		try {
+			const newConfig = await getAIConfig();
+			aiConfig = newConfig;
+			// Don't auto-switch model - let user freely choose between Hana and custom models
+		} catch (error) {
+			console.error("Failed to load AI config:", error);
+		}
+	}
 
 	async function refreshAIAvailability() {
 		checkingAvailability = true;
+		// Always reload config when checking availability (in case settings changed)
+		await loadAIConfig();
 		try {
 			aiAvailability = await checkAIAvailable();
 		} catch (error) {
@@ -449,14 +673,14 @@
 			if (terminalInfo?.terminalId && !chatHistories.has(terminalInfo.terminalId)) {
 				const tab = tabsState.tabs.find(t => t.id === tabId);
 				const isLocal = connectionId === "local";
-				const greeting = isLocal
-					? `Connected to local terminal (${osInfo}). I can help you execute commands on your local system.`
-					: `Connected to ${terminalInfo?.host || 'remote terminal'}. I can help you execute commands on this SSH session.`;
+				const hostName = isLocal ? osInfo : (terminalInfo?.host || 'remote server');
+				const greeting = `Connected to **${hostName}**\n\nI can help you run commands, manage files, and troubleshoot issues. Just ask!`;
 				const newMap = new Map(chatHistories);
 				newMap.set(terminalInfo.terminalId, [{
 					id: generateId(),
 					role: "assistant",
 					content: greeting,
+					isSystemMessage: true,
 				}]);
 				chatHistories = newMap;
 			}
@@ -497,11 +721,22 @@
 		isConnected = false;
 	}
 
+	// Track the run ID that was stopped, so we can ignore all its events
+	let stoppedRunId: string | null = $state(null);
+	
 	function handleAgentEvent(event: any) {
 		console.log("[AI] handleAgentEvent called with:", event);
 		
-		// If we're stopping, ignore all events except run_complete/run_error
 		const eventType = event.event || Object.keys(event)[0];
+		const eventRunId = event.run_id;
+		
+		// If this event is from a stopped run, ignore it completely
+		if (stoppedRunId && eventRunId === stoppedRunId) {
+			console.log("[AI] Ignoring event from stopped run:", stoppedRunId);
+			return;
+		}
+		
+		// If we're stopping, ignore all events except run_complete/run_error
 		if (isStopping && eventType !== "run_complete" && eventType !== "run_error") {
 			console.log("[AI] Ignoring event due to stop request");
 			return;
@@ -596,8 +831,17 @@
 					finalOutput = uiContent + (finalOutput ? "\n\n" + finalOutput : "");
 				}
 				
+				// Extract usage stats from the event
+				const eventUsage = event.usage;
+				
 				// Remove the streaming placeholder and show final output
 				updateMessages(msgs => {
+					// Get model info from the streaming message before removing it
+					const streamingMsg = msgs.find(m => m.isStreaming);
+					const modelInfo = getSelectedModelInfo();
+					const msgModelId = streamingMsg?.modelId || selectedModel || undefined;
+					const msgModelName = streamingMsg?.modelName || modelInfo?.name || 'AI';
+					const msgIsCustom = streamingMsg?.isCustomModel ?? modelInfo?.isCustom ?? false;
 					const filtered = msgs.filter(m => !m.isStreaming);
 					// Only add output if we weren't stopping
 					if (finalOutput && !isStopping) {
@@ -605,7 +849,17 @@
 							id: generateId(),
 							role: "assistant",
 							content: finalOutput,
-							isStreaming: false
+							isStreaming: false,
+							modelId: msgModelId,
+							modelName: msgModelName,
+							isCustomModel: msgIsCustom,
+							// Include usage stats for custom models
+							usage: msgIsCustom && eventUsage ? {
+								inputTokens: eventUsage.inputTokens ?? eventUsage.input_tokens ?? 0,
+								outputTokens: eventUsage.outputTokens ?? eventUsage.output_tokens ?? 0,
+								requests: eventUsage.requests ?? 0,
+								toolCalls: eventUsage.toolCalls ?? eventUsage.tool_calls ?? 0,
+							} : undefined,
 						});
 					}
 					return filtered;
@@ -728,7 +982,7 @@
 	}
 
 	async function handleSubmit() {
-		if (!inputValue.trim() || isTyping) return;
+		if (!inputValue.trim() || isTyping || !selectedModel) return;
 
 		const terminalInfo = getSelectedTerminalInfo();
 		if (!isConnected || !sessionActive || !terminalInfo?.terminalId) {
@@ -756,11 +1010,15 @@
 		currentStreamingContent = "";
 
 		// Add placeholder for assistant response (will be updated via streaming)
+		const modelInfo = getSelectedModelInfo();
 		addMessage({
 			id: generateId(),
 			role: "assistant",
 			content: "",
 			isStreaming: true,
+			modelId: selectedModel || undefined,
+			modelName: modelInfo?.name || 'AI',
+			isCustomModel: modelInfo?.isCustom || false,
 		});
 
 		try {
@@ -824,6 +1082,7 @@
 		isTyping = false;
 		agentStatus = null;
 		isStopping = true;
+		stoppedRunId = currentRunId; // Mark this run as stopped so we ignore its events
 		currentRunId = null;
 		
 		// Update the streaming message to show it was stopped
@@ -855,12 +1114,19 @@
 				console.error("Error stopping agent session:", e);
 			}
 			
+			// Wait a bit longer to ensure backend has fully stopped
+			await new Promise(resolve => setTimeout(resolve, 200));
+			
 			// Clear the agent history to reset the conversation state
 			try {
 				await invoke("clear_agent_history", { terminalId: terminalInfo.terminalId });
 			} catch (e) {
 				console.error("Error clearing agent history:", e);
 			}
+			
+			// Now it's safe to reset isStopping and clear the stopped run ID
+			isStopping = false;
+			stoppedRunId = null;
 			
 			// Restart the session for future messages
 			const currentTab = tabsState.tabs.find(t => t.id === selectedTerminalTabId);
@@ -881,9 +1147,10 @@
 					console.error("Error restarting agent session:", e);
 				}
 			}
+		} else {
+			isStopping = false;
+			stoppedRunId = null;
 		}
-		
-		isStopping = false;
 	}
 
 	function selectTerminal(tabId: string) {
@@ -896,7 +1163,7 @@
 	});
 </script>
 
-<div class="flex flex-col h-full w-full bg-background/30">
+<div class="flex flex-col h-full w-full {isPinned ? 'bg-background' : ''}">
 	<!-- AI Not Available Banner -->
 	{#if !checkingAvailability && !aiAvailability?.available}
 		<div class="p-4 bg-amber-500/10 border-b border-amber-500/20">
@@ -927,7 +1194,7 @@
 		<!-- Connect overlay - shown when not connected -->
 		{#if !isConnected && aiAvailability?.available}
 			<div 
-				class="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-10"
+				class="absolute inset-0 backdrop-blur-sm flex items-center justify-center z-10 {isPinned ? 'bg-background/80' : 'bg-background/40'}"
 				in:fly={{ y: 0, duration: 200 }}
 				out:fly={{ y: -20, duration: 250 }}
 			>
@@ -944,10 +1211,14 @@
 				<!-- Role label -->
 				<div class="flex items-center gap-1.5 mb-1">
 					{#if msg.role === 'assistant'}
-						<Logo class="size-3" />
+						{#if msg.isCustomModel && !msg.isSystemMessage}
+							<Globe class="size-3 text-blue-400" />
+						{:else}
+							<Logo class="size-3" />
+						{/if}
 					{/if}
 					<span class="text-[10px] text-muted-foreground font-medium">
-						{msg.role === 'assistant' ? getSelectedModelInfo().name : msg.role === 'tool' ? msg.toolName || 'Tool' : 'You'}
+						{msg.role === 'assistant' ? (msg.isSystemMessage ? 'Hana' : (msg.modelName || getSelectedModelInfo()?.name || 'AI')) : msg.role === 'tool' ? msg.toolName || 'Tool' : 'You'}
 					</span>
 				</div>
 				
@@ -985,6 +1256,20 @@
 						{msg.content}
 					{/if}
 				</div>
+				
+				<!-- Token usage stats for BYOK models -->
+				{#if msg.role === 'assistant' && msg.isCustomModel && msg.usage && !msg.isStreaming && !msg.isError}
+					<div class="flex items-center gap-3 mt-1.5 text-[10px] text-muted-foreground/50 font-mono">
+						<span title="Input tokens">{msg.usage.inputTokens.toLocaleString()} in</span>
+						<span title="Output tokens">{msg.usage.outputTokens.toLocaleString()} out</span>
+						{#if msg.usage.toolCalls > 0}
+							<span title="Tool calls">{msg.usage.toolCalls} tools</span>
+						{/if}
+						{#if msg.usage.requests > 1}
+							<span title="API requests">{msg.usage.requests} reqs</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		{/each}
 
@@ -992,7 +1277,7 @@
 			<div class="flex flex-col items-start">
 				<div class="flex items-center gap-1.5 mb-1 opacity-50">
 					<Logo class="size-3" />
-					<span class="text-[10px] text-muted-foreground font-medium">{getSelectedModelInfo().name}</span>
+					<span class="text-[10px] text-muted-foreground font-medium">{getSelectedModelInfo()?.name || 'AI'}</span>
 				</div>
 				<div class="flex items-center gap-1 py-1">
 					<div class="size-1.5 bg-muted-foreground/40 rounded-full animate-bounce [animation-delay:-0.3s]"></div>
@@ -1004,16 +1289,16 @@
 	</div>
 
 	<!-- Input -->
-	<div class="p-3 border-t border-border/40 bg-background/80 overflow-visible">
+	<div class="p-3 border-t border-border/40 overflow-visible {isPinned ? 'bg-background/80' : ''}">
 		<div class="relative">
 			<!-- Text input (full background for controls) -->
 			<textarea
-				placeholder={!aiAvailability?.available ? "Sign in to use AI..." : isConnected ? `Ask ${getSelectedModelInfo().name} anything...` : "Select a terminal to chat..."}
+				placeholder={!aiAvailability?.available ? "Sign in to use AI..." : !selectedModel ? "Select a model to chat..." : isConnected ? `Ask ${getSelectedModelInfo()?.name || 'AI'} anything...` : "Select a terminal to chat..."}
 				bind:value={inputValue}
 				onkeydown={handleKeydown}
-				class="w-full bg-secondary/50 border border-border/50 rounded-xl px-3 pt-2.5 pb-12 pr-12 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border resize-none min-h-[100px] max-h-[160px]"
+				class="w-full border border-border/50 rounded-xl px-3 pt-2.5 pb-12 pr-12 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-border resize-none min-h-[100px] max-h-[160px] {isPinned ? 'bg-secondary/50' : 'bg-secondary/30'}"
 				rows="2"
-				disabled={!isConnected || !aiAvailability?.available}
+				disabled={!isConnected || !aiAvailability?.available || !selectedModel}
 			></textarea>
 			
 			<!-- Send/Stop button (top right) -->
@@ -1029,8 +1314,8 @@
 				{:else}
 					<button
 						onclick={handleSubmit}
-						class="size-7 rounded-lg flex items-center justify-center transition-all {inputValue.trim() && isConnected && aiAvailability?.available ? 'bg-primary hover:bg-primary/90 text-primary-foreground' : 'bg-secondary/80 text-muted-foreground cursor-not-allowed'}"
-						disabled={!inputValue.trim() || !isConnected || !aiAvailability?.available}
+						class="size-7 rounded-lg flex items-center justify-center transition-all {inputValue.trim() && isConnected && aiAvailability?.available && selectedModel ? 'bg-primary hover:bg-primary/90 text-primary-foreground' : 'bg-secondary/80 text-muted-foreground cursor-not-allowed'}"
+						disabled={!inputValue.trim() || !isConnected || !aiAvailability?.available || !selectedModel}
 						title="Send message"
 					>
 						<ArrowUp class="size-4" />
@@ -1042,15 +1327,30 @@
 			<div class="absolute bottom-3 left-2.5 right-2.5 flex items-center justify-end">
 				<!-- Model selector (right) -->
 				<div class="relative">
-					<button
-						class="flex items-center gap-1.5 px-2 h-6 rounded-md text-[11px] text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors"
-						onclick={() => showModelDropdown = !showModelDropdown}
-					>
-						<Logo class="size-3" />
-						<span>{getSelectedModelInfo().name}</span>
-						<span class="text-[9px] text-muted-foreground/60">{getSelectedModelInfo().usage}</span>
-						<ChevronDown class="size-3 transition-transform {showModelDropdown ? 'rotate-180' : ''}" />
-					</button>
+					{#if true}
+						{@const modelInfo = getSelectedModelInfo()}
+						<button
+							class="flex items-center gap-1.5 px-2 h-6 rounded-md text-[11px] text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors {isTyping ? 'opacity-50 cursor-not-allowed' : ''}"
+							onclick={() => !isTyping && (showModelDropdown = !showModelDropdown)}
+							disabled={isTyping}
+						>
+							{#if modelInfo}
+								{#if modelInfo.isCustom}
+									<Globe class="size-3" />
+								{:else}
+									<Logo class="size-3" />
+								{/if}
+								<span>{modelInfo.name}</span>
+								{#if modelInfo.usage}
+									<span class="text-[9px] text-muted-foreground/60">{modelInfo.usage}</span>
+								{/if}
+							{:else}
+								<Logo class="size-3 opacity-50" />
+								<span class="text-muted-foreground/60">Select model</span>
+							{/if}
+							<ChevronDown class="size-3 transition-transform {showModelDropdown ? 'rotate-180' : ''}" />
+						</button>
+					{/if}
 					
 					{#if showModelDropdown}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1063,17 +1363,59 @@
 							class="absolute bottom-full right-0 mb-2 w-64 bg-background border border-border rounded-lg shadow-lg overflow-hidden z-50 max-h-[400px] overflow-y-auto model-dropdown-scrollbar"
 							transition:fade={{ duration: 100 }}
 						>
+							<!-- Custom Models from user settings -->
+							{#if customModels.length > 0}
+								<div class="border-b border-border">
+									<div class="px-2.5 py-1.5 text-[9px] uppercase tracking-wider text-muted-foreground/60 font-medium">Your Models</div>
+									{#each customModels as model (model.id)}
+										{@const modelSelection = `custom:${model.id}` as ModelSelection}
+										<button
+											class="w-full flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-secondary/50 transition-colors text-left {selectedModel === modelSelection ? 'bg-secondary/30' : ''}"
+											onclick={() => selectModel(modelSelection)}
+										>
+											<div class="flex-1">
+												<div class="flex items-center gap-2">
+													<Globe class="size-3.5 text-blue-400" />
+													<span class="text-xs font-medium">{model.name}</span>
+													<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400">BYOK</span>
+												</div>
+												<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed truncate">{model.model}</p>
+											</div>
+											{#if selectedModel === modelSelection}
+												<Check class="size-3.5 text-primary mt-0.5" />
+											{/if}
+										</button>
+									{/each}
+								</div>
+							{/if}
+							
 							<!-- Hana Models -->
-							<div>
+							<div class="relative">
+								<div class="px-2.5 py-1.5 text-[9px] uppercase tracking-wider text-muted-foreground/60 font-medium">Hana AI</div>
+								
+								{#if !isLoggedIn}
+									<!-- Blur overlay with login message -->
+									<div class="absolute inset-0 top-6 z-10 flex items-center justify-center bg-background/60 backdrop-blur-[2px]">
+										<button 
+											class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary/80 border border-border/50 hover:bg-secondary hover:border-border transition-colors cursor-pointer"
+											onclick={goToAccountPanel}
+										>
+											<LogIn class="size-3 text-muted-foreground" />
+											<span class="text-[10px] text-muted-foreground">Log in to use Hana models</span>
+										</button>
+									</div>
+								{/if}
+								
 								<button
-									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-secondary/50 transition-colors text-left {selectedModel === 'conductor' ? 'bg-secondary/30' : ''}"
+									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 transition-colors text-left {selectedModel === 'conductor' ? 'bg-secondary/30' : ''} {!isLoggedIn ? 'opacity-40 cursor-not-allowed' : 'hover:bg-secondary/50'}"
 									onclick={() => selectModel('conductor')}
+									disabled={!isLoggedIn}
 								>
 									<div class="flex-1">
-										<div class="flex items-center gap-2">
+										<div class="flex items-center gap-0.5">
 											<Logo class="size-3.5" />
 											<span class="text-xs font-medium">conductor</span>
-											<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">1x</span>
+											<span class="text-[9px] px-1.5 py-0.5 text-muted-foreground">1x</span>
 										</div>
 										<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed">Fast assistant for terminal commands and visual data</p>
 									</div>
@@ -1082,16 +1424,17 @@
 									{/if}
 								</button>
 								<button
-									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-secondary/50 transition-colors text-left {selectedModel === 'conductor-max' ? 'bg-secondary/30' : ''}"
+									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 transition-colors text-left {selectedModel === 'conductor-max' ? 'bg-secondary/30' : ''} {!isLoggedIn ? 'opacity-40 cursor-not-allowed' : 'hover:bg-secondary/50'}"
 									onclick={() => selectModel('conductor-max')}
+									disabled={!isLoggedIn}
 								>
 									<div class="flex-1">
-										<div class="flex items-center gap-2">
+										<div class="flex items-center gap-0.5">
 											<Logo class="size-3.5" />
 											<span class="text-xs font-medium">conductor-max</span>
-											<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">2x</span>
+											<span class="text-[9px] px-1.5 py-0.5 text-muted-foreground">3x</span>
 										</div>
-										<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed">Advanced model with file operations, and deep reasoning</p>
+										<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed">Advanced model with file operations and deep reasoning</p>
 									</div>
 									{#if selectedModel === 'conductor-max'}
 										<Check class="size-3.5 text-primary mt-0.5" />

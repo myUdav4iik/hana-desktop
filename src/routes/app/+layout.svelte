@@ -56,6 +56,13 @@
     if (typeof savedPinned === "boolean") {
       sideMenuPinnedState.value = savedPinned;
     }
+    
+    // Listen for panel navigation requests from child components
+    const handleNavigateToPanel = (e: CustomEvent<string>) => {
+      activePanel = e.detail;
+      setPreference("activePanel", e.detail);
+    };
+    window.addEventListener('navigate-to-panel', handleNavigateToPanel as EventListener);
   });
 
   let resizing = false;

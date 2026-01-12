@@ -126,7 +126,7 @@
         <div class={cn("overflow-y-auto", sideMenuPinnedState.value ?  "h-[calc(100vh-7.3rem)]" : "h-[calc(100vh-8.3rem)]", isResizingState.value ? "" : "transition-[height] duration-300")}>
           {#if panel.component}
             {@const PanelComponent = panel.component}
-            <PanelComponent />
+            <PanelComponent isPinned={sideMenuPinnedState.value} />
           {/if}
         </div>
         <div class="h-16"></div>

@@ -69,7 +69,7 @@ impl Default for AIConfig {
             use_hana_proxy: true,
             custom_api_url: None,
             custom_api_key: None,
-            model: "gpt-4o".to_string(), // Only used for BYOK
+            model: "conductor".to_string(), // 'conductor' or 'conductor-max' for Hana, actual model name for BYOK
             temperature: 0.7,
             max_tokens: 4096,
         }
@@ -218,7 +218,8 @@ pub async fn start_agent_session(
             return Err("Please log in to use Hana AI. Go to Settings > Account to sign in.".to_string());
         }
         
-        ClientConfig::with_hana_proxy(oauth_token)
+        // Pass selected model (conductor or conductor-max) to proxy
+        ClientConfig::with_hana_proxy(oauth_token, &config.model)
     } else {
         // Using custom endpoint (BYOK) - user provides their own API key
         ClientConfig::with_custom(
@@ -499,13 +500,19 @@ pub async fn stop_agent_session(
     state: State<'_, AgentManagerState>,
     terminal_id: String,
 ) -> Result<(), String> {
-    let mut sessions = state.sessions.write().await;
-    // Set cancel flag before removing to abort any running operations
+    let sessions = state.sessions.read().await;
+    // Set cancel flag to abort any running operations
     if let Some(session) = sessions.get(&terminal_id) {
         session.is_cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
     }
-    // Small delay to allow running operations to see the cancel flag
-    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    drop(sessions);
+    
+    // Give running operations time to see the cancel flag and exit
+    // Tools check the flag every 100-200ms, so 300ms should be enough
+    tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
+    
+    // Now remove the session
+    let mut sessions = state.sessions.write().await;
     sessions.remove(&terminal_id);
     Ok(())
 }
