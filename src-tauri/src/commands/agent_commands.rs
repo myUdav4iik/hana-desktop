@@ -12,6 +12,7 @@ use crate::agent::{
 };
 use crate::oauth::TokenStorage;
 use super::ssh_commands::SSHManagerState;
+use super::pty_commands::PtyManagerState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +28,8 @@ pub struct AgentManagerState {
     terminal_state: Arc<TerminalToolState>,
     /// SSH manager reference for executing commands
     ssh_manager: SSHManagerState,
+    /// PTY manager reference for local terminals
+    pty_manager: PtyManagerState,
     /// AI configuration
     config: RwLock<AIConfig>,
 }
@@ -38,6 +41,8 @@ struct AgentSession {
     connection_id: String,
     /// Search counter to enforce single search per request
     search_counter: Arc<AtomicUsize>,
+    /// Cancel flag to abort running operations
+    is_cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// AI configuration that can be set by the user
@@ -72,11 +77,12 @@ impl Default for AIConfig {
 }
 
 impl AgentManagerState {
-    pub fn new(ssh_manager: SSHManagerState) -> Self {
+    pub fn new(ssh_manager: SSHManagerState, pty_manager: PtyManagerState) -> Self {
         Self {
             sessions: RwLock::new(HashMap::new()),
             terminal_state: Arc::new(TerminalToolState::new()),
             ssh_manager,
+            pty_manager,
             config: RwLock::new(AIConfig::default()),
         }
     }
@@ -187,11 +193,16 @@ pub async fn start_agent_session(
     state: State<'_, AgentManagerState>,
     terminal_id: String,
     connection_id: String,
+    terminal_type: Option<String>, // "ssh" or "local"
+    os_info: Option<String>, // OS name/version if known
 ) -> Result<(), String> {
     let mut sessions = state.sessions.write().await;
     
     if sessions.contains_key(&terminal_id) {
-        // Session already exists
+        // Session already exists - reset cancel flag in case it was stopped previously
+        if let Some(session) = sessions.get(&terminal_id) {
+            session.is_cancelled.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         return Ok(());
     }
 
@@ -218,7 +229,18 @@ pub async fn start_agent_session(
     };
 
     // Create agent config with terminal-specific system prompt
-    let system_prompt = r##"You are Hana, an AI agent embedded in an SSH client. You operate terminals precisely, safely, and concisely.
+    let terminal_context = if let Some(term_type) = &terminal_type {
+        let os_context = os_info.as_deref().unwrap_or("unknown OS");
+        if term_type == "local" {
+            format!("\n\n═══════════════════════════════════════\nTERMINAL ENVIRONMENT\n═══════════════════════════════════════\n• Terminal Type: Local terminal (direct shell access)\n• Operating System: {}\n• Connection: Local PTY session\n", os_context)
+        } else {
+            format!("\n\n═══════════════════════════════════════\nTERMINAL ENVIRONMENT\n═══════════════════════════════════════\n• Terminal Type: SSH remote connection\n• Remote System: {}\n• Connection: SSH session\n", os_context)
+        }
+    } else {
+        String::new()
+    };
+
+    let system_prompt = format!(r##"You are Hana, an AI agent embedded in an SSH client. You operate terminals precisely, safely, and concisely.{}
 
 ═══════════════════════════════════════
 CORE PRINCIPLES
@@ -304,7 +326,7 @@ Rules:
 • NEVER repeat/restate values already shown in UI
 • Text must be high-level (trends, conclusions) not data echo
 
-"##.to_string();
+"##, terminal_context);
 
     let agent_config = AgentConfig {
         system_prompt,
@@ -319,18 +341,28 @@ Rules:
     // Create the agent
     let mut agent = Agent::new(client_config, agent_config);
 
-    // Create command executor that sends commands via SSH manager
+    // Create command executor that sends commands via SSH or PTY manager
     let ssh_manager = state.ssh_manager.clone();
+    let pty_manager = state.pty_manager.clone();
     let conn_id = connection_id.clone();
     let executor: CommandExecutor = Arc::new(move |terminal_id: String, command: String| {
         let ssh_manager = ssh_manager.clone();
+        let pty_manager = pty_manager.clone();
         let conn_id = conn_id.clone();
         Box::pin(async move {
-            let manager = ssh_manager.lock().await;
-            if let Some(connection) = manager.get_connection(&conn_id).await {
-                connection.send_terminal_input(&terminal_id, command.as_bytes()).await
+            // Check if this is a local terminal (connection_id == "local")
+            if conn_id == "local" {
+                // Use PTY manager for local terminals
+                let mut manager = pty_manager.lock().await;
+                manager.write_to_session(&terminal_id, command.as_bytes())
             } else {
-                Err(format!("Connection {} not found", conn_id))
+                // Use SSH manager for SSH terminals
+                let manager = ssh_manager.lock().await;
+                if let Some(connection) = manager.get_connection(&conn_id).await {
+                    connection.send_terminal_input(&terminal_id, command.as_bytes()).await
+                } else {
+                    Err(format!("Connection {} not found", conn_id))
+                }
             }
         })
     });
@@ -366,6 +398,7 @@ Rules:
         messages: Vec::new(),
         connection_id,
         search_counter,
+        is_cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
 
     sessions.insert(terminal_id, session);
@@ -388,8 +421,14 @@ pub async fn send_agent_message(
     // This enforces the "1 search per request" limit
     session.search_counter.store(0, Ordering::SeqCst);
     
-    // Create tool context
-    let ctx = ToolContext::new().with_terminal(&request.terminal_id);
+    // Determine if this is a local Windows terminal
+    let is_local_windows = session.connection_id == "local" && cfg!(target_os = "windows");
+    
+    // Create tool context with cancel flag and terminal type info
+    let ctx = ToolContext::new()
+        .with_terminal(&request.terminal_id)
+        .with_cancel_flag(session.is_cancelled.clone())
+        .with_local_windows(is_local_windows);
 
     // Create event channel
     let (event_tx, mut event_rx) = mpsc::channel::<AgentStreamEvent>(100);
@@ -461,6 +500,12 @@ pub async fn stop_agent_session(
     terminal_id: String,
 ) -> Result<(), String> {
     let mut sessions = state.sessions.write().await;
+    // Set cancel flag before removing to abort any running operations
+    if let Some(session) = sessions.get(&terminal_id) {
+        session.is_cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    // Small delay to allow running operations to see the cancel flag
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
     sessions.remove(&terminal_id);
     Ok(())
 }

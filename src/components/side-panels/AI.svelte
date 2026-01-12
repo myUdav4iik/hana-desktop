@@ -423,10 +423,19 @@
 			
 			console.log("[AI] Event listener set up, starting session");
 
+			// Determine terminal type and OS info
+			const tab = tabsState.tabs.find(t => t.id === tabId);
+			const terminalType = connectionId === "local" ? "local" : "ssh";
+			const osInfo = terminalType === "local" 
+				? (navigator.platform || "Unknown") 
+				: (tab?.internalState?.connectedHost || "Remote server");
+
 			// Start the agent session
 			await invoke("start_agent_session", { 
 				terminalId, 
-				connectionId 
+				connectionId,
+				terminalType,
+				osInfo
 			});
 			
 			console.log("[AI] Session started successfully");
@@ -438,11 +447,16 @@
 			// Initialize chat history for this terminal if needed
 			const terminalInfo = getSelectedTerminalInfo();
 			if (terminalInfo?.terminalId && !chatHistories.has(terminalInfo.terminalId)) {
+				const tab = tabsState.tabs.find(t => t.id === tabId);
+				const isLocal = connectionId === "local";
+				const greeting = isLocal
+					? `Connected to local terminal (${osInfo}). I can help you execute commands on your local system.`
+					: `Connected to ${terminalInfo?.host || 'remote terminal'}. I can help you execute commands on this SSH session.`;
 				const newMap = new Map(chatHistories);
 				newMap.set(terminalInfo.terminalId, [{
 					id: generateId(),
 					role: "assistant",
-					content: `Connected to ${terminalInfo?.host || 'terminal'}. I can now help you execute commands and manage this session. What would you like to do?`,
+					content: greeting,
 				}]);
 				chatHistories = newMap;
 			}
@@ -806,7 +820,11 @@
 	async function handleStop() {
 		if (!isTyping) return;
 		
+		// Reset UI state IMMEDIATELY - before any async operations
+		isTyping = false;
+		agentStatus = null;
 		isStopping = true;
+		currentRunId = null;
 		
 		// Update the streaming message to show it was stopped
 		updateMessages(msgs => {
@@ -820,12 +838,22 @@
 			return filtered;
 		});
 		
-		// Emit a synthetic run_stopped event so the terminal can turn off its glow
+		await tick();
+		scrollToBottom();
+		
+		// Now handle backend cleanup in background
 		const terminalInfo = getSelectedTerminalInfo();
 		if (terminalInfo?.terminalId) {
 			window.dispatchEvent(new CustomEvent('agent-stopped', { 
 				detail: { terminalId: terminalInfo.terminalId } 
 			}));
+			
+			// Actually stop the agent session on the backend
+			try {
+				await invoke("stop_agent_session", { terminalId: terminalInfo.terminalId });
+			} catch (e) {
+				console.error("Error stopping agent session:", e);
+			}
 			
 			// Clear the agent history to reset the conversation state
 			try {
@@ -833,16 +861,29 @@
 			} catch (e) {
 				console.error("Error clearing agent history:", e);
 			}
+			
+			// Restart the session for future messages
+			const currentTab = tabsState.tabs.find(t => t.id === selectedTerminalTabId);
+			const connectionId = currentTab?.internalState?.connectionId || (currentTab?.internalState?.currentView === "local-terminal" ? "local" : undefined);
+			if (connectionId) {
+				const termType = connectionId === "local" ? "local" : "ssh";
+				const osInfo = termType === "local" 
+					? (navigator.platform || "Unknown") 
+					: (currentTab?.internalState?.connectedHost || "Remote server");
+				try {
+					await invoke("start_agent_session", { 
+						terminalId: terminalInfo.terminalId, 
+						connectionId,
+						terminalType: termType,
+						osInfo
+					});
+				} catch (e) {
+					console.error("Error restarting agent session:", e);
+				}
+			}
 		}
 		
-		// Reset UI state immediately
-		isTyping = false;
-		agentStatus = null;
 		isStopping = false;
-		currentRunId = null;
-		
-		await tick();
-		scrollToBottom();
 	}
 
 	function selectTerminal(tabId: string) {

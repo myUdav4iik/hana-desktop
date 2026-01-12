@@ -197,6 +197,22 @@ impl Agent {
 
         // Main agent loop
         loop {
+            // Check if run has been cancelled
+            if let Some(cancel_flag) = &ctx.cancel_flag {
+                if cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    let error = "Run cancelled by user".to_string();
+                    let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                    return AgentRunResult {
+                        output: String::new(),
+                        messages,
+                        usage,
+                        run_id,
+                        success: false,
+                        error: Some(error),
+                    };
+                }
+            }
+            
             // Optimize message history to reduce token usage
             // This truncates old tool results while keeping recent messages intact
             optimize_message_history(&mut messages, KEEP_RECENT_MESSAGES);

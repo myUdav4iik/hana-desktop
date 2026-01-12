@@ -258,8 +258,60 @@
     }, 30);
   }
 
+  /**
+   * Creates a new local terminal tab (xterm without SSH)
+   */
+  function addLocalTerminalTab() {
+    const newTabId = `local-terminal-${Date.now()}`;
+
+    const newTab: Tab = {
+      id: newTabId,
+      title: "Local Terminal",
+      icon: TerminalIcon,
+      type: "dynamic",
+      closable: true,
+      internalState: {
+        currentView: "local-terminal" as const,
+        connectedHost: null,
+        isConnected: true,
+      },
+    };
+
+    tabs = [...tabs, newTab];
+    setTimeout(() => {
+      switchTab(newTabId);
+    }, 30);
+  }
+
+  /**
+   * Creates a new serial connection tab
+   */
+  function addSerialTab() {
+    const newTabId = `serial-${Date.now()}`;
+
+    const newTab: Tab = {
+      id: newTabId,
+      title: "Serial",
+      icon: TerminalIcon,
+      type: "dynamic",
+      closable: true,
+      internalState: {
+        currentView: "serial" as const,
+        connectedHost: null,
+        isConnected: false,
+      },
+    };
+
+    tabs = [...tabs, newTab];
+    setTimeout(() => {
+      switchTab(newTabId);
+    }, 30);
+  }
+
   // Provide the function to child components via context
   setContext("createNewTerminalTab", addNewTerminalTab);
+  setContext("createLocalTerminalTab", addLocalTerminalTab);
+  setContext("createSerialTab", addSerialTab);
 
   /**
    * Updates a tab's internal state (e.g., when connecting to a host)

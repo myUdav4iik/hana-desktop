@@ -42,6 +42,10 @@ pub struct ToolContext {
     pub working_directory: Option<String>,
     /// Custom data that can be passed to tools
     pub custom_data: HashMap<String, Value>,
+    /// Cancellation flag to abort running operations
+    pub cancel_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Whether this is a local Windows terminal (affects line endings)
+    pub is_local_windows: bool,
 }
 
 impl Default for ToolContext {
@@ -51,6 +55,8 @@ impl Default for ToolContext {
             connection_id: None,
             working_directory: None,
             custom_data: HashMap::new(),
+            cancel_flag: None,
+            is_local_windows: false,
         }
     }
 }
@@ -68,6 +74,26 @@ impl ToolContext {
     pub fn with_connection(mut self, connection_id: impl Into<String>) -> Self {
         self.connection_id = Some(connection_id.into());
         self
+    }
+
+    pub fn with_cancel_flag(mut self, cancel_flag: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.cancel_flag = Some(cancel_flag);
+        self
+    }
+
+    pub fn with_local_windows(mut self, is_local: bool) -> Self {
+        self.is_local_windows = is_local;
+        self
+    }
+
+    /// Get the appropriate line ending for this terminal
+    /// Windows PowerShell uses \r, Unix/SSH uses \n
+    pub fn line_ending(&self) -> &'static str {
+        if self.is_local_windows {
+            "\r"
+        } else {
+            "\n"
+        }
     }
 }
 

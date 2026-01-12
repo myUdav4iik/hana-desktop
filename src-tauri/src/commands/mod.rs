@@ -12,3 +12,6 @@ pub use misc_commands::*;
 
 pub mod agent_commands;
 pub use agent_commands::*;
+
+pub mod pty_commands;
+pub use pty_commands::*;

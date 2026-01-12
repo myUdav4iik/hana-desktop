@@ -36,25 +36,32 @@ class TabsState {
 
     /**
      * Get all terminal tabs that have an active connection
+     * Includes both SSH terminals and local terminals
      */
     get connectedTerminals() {
         return this._tabs.filter(
             tab => tab.type === "dynamic" && 
                    tab.internalState?.isConnected && 
-                   tab.internalState?.terminalId
+                   tab.internalState?.terminalId &&
+                   (tab.internalState?.currentView === "terminal" || 
+                    tab.internalState?.currentView === "local-terminal")
         );
     }
 
     /**
      * Get terminal info by tab ID
+     * Supports both SSH terminals and local terminals
      */
     getTerminalInfo(tabId: string) {
         const tab = this._tabs.find(t => t.id === tabId);
-        if (tab?.internalState?.isConnected) {
+        if (tab?.internalState?.isConnected && tab.internalState?.terminalId) {
+            // For local terminals, use a special connection ID
+            const isLocalTerminal = tab.internalState.currentView === "local-terminal";
             return {
                 terminalId: tab.internalState.terminalId,
-                connectionId: tab.internalState.connectionId,
-                host: tab.internalState.connectedHost || `${tab.internalState.username}@${tab.internalState.hostname}`,
+                connectionId: tab.internalState.connectionId || (isLocalTerminal ? "local" : undefined),
+                host: tab.internalState.connectedHost || 
+                      (isLocalTerminal ? "Local Terminal" : `${tab.internalState.username}@${tab.internalState.hostname}`),
             };
         }
         return null;

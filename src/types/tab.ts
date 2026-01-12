@@ -2,7 +2,7 @@
  * Represents the internal state of a dynamic tab (e.g., terminal)
  */
 export interface TabInternalState {
-  currentView: "host-list" | "awaiting-password" | "connecting" | "terminal" | "sftp";
+  currentView: "host-list" | "awaiting-password" | "connecting" | "terminal" | "sftp" | "local-terminal" | "serial";
   connectedHost: string | null;
   isConnected: boolean;
   connectionId?: string;
@@ -11,6 +11,9 @@ export interface TabInternalState {
   hostname?: string;
   port?: number;
   error?: string;
+  // Serial-specific
+  serialPort?: string;
+  baudRate?: number;
 }
 
 /**

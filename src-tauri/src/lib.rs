@@ -40,6 +40,7 @@ mod agent;
 use commands::auth_commands::AuthState;
 use commands::ssh_commands::SSHManagerState;
 use commands::agent_commands::AgentManagerState;
+use commands::pty_commands::{PtyManager, PtyManagerState};
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -225,8 +226,12 @@ pub fn run() {
             let vault_manager = vault::manager::VaultManager::new();
             app.manage(Arc::new(Mutex::new(vault_manager)) as VaultManagerState);
 
-            // Create Agent manager with SSH manager reference
-            let agent_manager = AgentManagerState::new(ssh_manager_state);
+            // Create PTY manager for local terminals
+            let pty_manager = Arc::new(Mutex::new(PtyManager::new())) as PtyManagerState;
+            app.manage(pty_manager.clone());
+
+            // Create Agent manager with SSH and PTY manager references
+            let agent_manager = AgentManagerState::new(ssh_manager_state, pty_manager);
             app.manage(agent_manager);
 
             app.manage(AuthState::new(OAuthConfig::load()));
@@ -301,6 +306,10 @@ pub fn run() {
             commands::vault_commands::get_host_credentials,
             commands::vault_commands::link_credential_to_host,
             commands::vault_commands::unlink_credential_from_host,
+            commands::pty_commands::create_local_pty,
+            commands::pty_commands::write_to_pty,
+            commands::pty_commands::resize_pty,
+            commands::pty_commands::close_pty,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

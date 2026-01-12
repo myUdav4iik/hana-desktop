@@ -44,13 +44,22 @@
   // Handler for agent-stopped events (stored for cleanup)
   let handleAgentStopped: ((e: Event) => void) | null = null;
 
+  // Local terminal state
+  let unlistenLocalPty: UnlistenFn | null = null;
+  let localPtyId: string | null = null;
+
   /**
    * Initialize xterm.js terminal when component mounts and connection is established
    */
   onMount(async () => {
-    // If we have a connection, set up the terminal
+    // If we have an SSH connection, set up the terminal
     if (tab.internalState?.isConnected && tab.internalState.connectionId) {
       await initializeTerminal();
+    }
+
+    // If this is a local terminal, initialize it immediately
+    if (tab.internalState?.currentView === "local-terminal") {
+      await initializeLocalTerminal();
     }
 
     // Listen to SSH events
@@ -125,11 +134,23 @@
     if (unlistenAgent) {
       unlistenAgent();
     }
+    if (unlistenLocalPty) {
+      unlistenLocalPty();
+    }
     if (aiExecutingTimeout) {
       clearTimeout(aiExecutingTimeout);
     }
     if (handleAgentStopped) {
       window.removeEventListener("agent-stopped", handleAgentStopped);
+    }
+
+    // Clean up local PTY if exists
+    if (localPtyId) {
+      try {
+        await invoke("close_pty", { ptyId: localPtyId });
+      } catch (error) {
+        console.error("Error closing PTY:", error);
+      }
     }
 
     // Clean up SSH connection if exists
@@ -240,6 +261,121 @@
     resizeObserver.observe(terminalElement);
 
     // Also observe the parent for fullscreen changes
+    if (terminalElement.parentElement) {
+      resizeObserver.observe(terminalElement.parentElement);
+    }
+  }
+
+  /**
+   * Initialize local terminal (PTY without SSH)
+   */
+  async function initializeLocalTerminal() {
+    // Wait for DOM element to be available
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!terminalElement || terminal) return;
+
+    // Create terminal instance
+    terminal = new Terminal({
+      cursorBlink: true,
+      fontFamily: "'JetBrains Mono', monospace",
+      fontSize: 14,
+      theme: {
+        background: "#1f1f1f",
+        foreground: "#ffffff",
+        cursor: "#ffffff",
+        cursorAccent: "#000000",
+        selectionBackground: "rgba(255, 255, 255, 0.3)",
+      },
+      allowProposedApi: true,
+    });
+
+    // Create fit addon
+    fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+
+    // Open terminal in the DOM
+    terminal.open(terminalElement);
+
+    // Fit terminal to container
+    fitAddon.fit();
+
+    // Scroll to bottom to ensure cursor is visible
+    terminal.scrollToBottom();
+
+    try {
+      // Create local PTY session
+      localPtyId = await invoke<string>("create_local_pty", {
+        cols: terminal.cols,
+        rows: terminal.rows,
+      });
+
+      // Update tab state with PTY ID for AI targeting
+      onUpdateTabState(tab.id, {
+        ...tab.internalState,
+        terminalId: localPtyId,
+      });
+
+      // Listen to PTY output events
+      unlistenLocalPty = await listen<{ ptyId: string; data: number[] }>(
+        "pty-output",
+        (event) => {
+          if (event.payload.ptyId === localPtyId && terminal) {
+            const data = new Uint8Array(event.payload.data);
+            terminal.write(data);
+
+            // Feed output to AI agent for tool use
+            const textOutput = new TextDecoder().decode(data);
+            invoke("feed_agent_terminal_output", {
+              terminalId: localPtyId,
+              output: textOutput,
+            }).catch(() => {
+              // Silently ignore errors - agent might not be active
+            });
+          }
+        }
+      );
+
+      // Handle terminal input (user typing)
+      terminal.onData(async (data) => {
+        if (localPtyId) {
+          try {
+            await invoke("write_to_pty", { ptyId: localPtyId, data });
+          } catch (error) {
+            console.error("Error sending PTY input:", error);
+          }
+        }
+      });
+
+      // Handle terminal resize
+      terminal.onResize(async ({ cols, rows }) => {
+        if (localPtyId) {
+          try {
+            await invoke("resize_pty", { ptyId: localPtyId, cols, rows });
+          } catch (error) {
+            console.error("Error resizing PTY:", error);
+          }
+        }
+      });
+    } catch (error) {
+      console.error("Failed to create local PTY:", error);
+      terminal.writeln(`\r\n\x1b[31mFailed to create local terminal: ${error}\x1b[0m`);
+    }
+
+    // Handle window resize with debounce
+    let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
+    const resizeObserver = new ResizeObserver(() => {
+      if (fitAddon && terminal) {
+        if (resizeTimeout) {
+          clearTimeout(resizeTimeout);
+        }
+        resizeTimeout = setTimeout(() => {
+          fitAddon!.fit();
+          terminal!.scrollToBottom();
+        }, 50);
+      }
+    });
+    resizeObserver.observe(terminalElement);
+
     if (terminalElement.parentElement) {
       resizeObserver.observe(terminalElement.parentElement);
     }
@@ -469,8 +605,8 @@
         </div>
       </div>
     </div>
-  {:else if tab.internalState?.currentView === "terminal"}
-    <!-- Terminal view -->
+  {:else if tab.internalState?.currentView === "terminal" || tab.internalState?.currentView === "local-terminal"}
+    <!-- Terminal view (SSH or Local) -->
     <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
       <!-- AI control indicator popup -->
       <div
@@ -504,6 +640,18 @@
           bind:this={terminalElement}
           class="flex-1 min-h-0 terminal-container"
         ></div>
+      </div>
+    </div>
+  {:else if tab.internalState?.currentView === "serial"}
+    <!-- Serial connection view -->
+    <div class="h-full flex flex-col items-center justify-center p-8">
+      <div class="text-center space-y-6 max-w-md">
+        <div class="space-y-2">
+          <h2 class="text-2xl font-light text-foreground">Serial Connection</h2>
+          <p class="text-muted-foreground">
+            Serial connection support coming soon
+          </p>
+        </div>
       </div>
     </div>
   {/if}

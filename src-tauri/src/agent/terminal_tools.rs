@@ -218,8 +218,8 @@ impl Tool for ExecuteCommandTool {
         // Execute the command via the callback
         let executor = self.executor.clone();
         let terminal_id_owned = terminal_id.clone();
-        // Add newline to execute the command
-        let command_with_newline = format!("{}\n", command);
+        // Add appropriate line ending based on terminal type (\r for Windows, \n for Unix/SSH)
+        let command_with_newline = format!("{}{}", command, ctx.line_ending());
         
         executor(terminal_id_owned, command_with_newline).await
             .map_err(|e| ToolError::ExecutionFailed(format!("Failed to execute command: {}", e)))?;
@@ -234,10 +234,12 @@ impl Tool for ExecuteCommandTool {
             Ok(format!("Command '{}' sent. No output yet - use wait_for_pattern to wait for completion.", command))
         } else {
             // Check if we see a shell prompt at the end, indicating completion
+            // Unix shells: $, #, %
+            // PowerShell/cmd: >
             let lines: Vec<&str> = output.lines().collect();
             let has_prompt = lines.last().map(|l| {
                 let t = l.trim();
-                t.ends_with('$') || t.ends_with('#') || t.ends_with('%')
+                t.ends_with('$') || t.ends_with('#') || t.ends_with('%') || t.ends_with('>')
             }).unwrap_or(false);
             
             if has_prompt {
@@ -290,7 +292,7 @@ impl Tool for SendKeyTool {
 
         // Map key names to actual bytes
         let bytes = match key.to_lowercase().as_str() {
-            "enter" | "return" => "\n".to_string(),
+            "enter" | "return" => ctx.line_ending().to_string(),  // Use appropriate line ending for platform
             "ctrl+c" => "\x03".to_string(),
             "ctrl+d" => "\x04".to_string(),
             "ctrl+z" => "\x1a".to_string(),
@@ -418,8 +420,8 @@ impl Tool for RequestUserInputTool {
                 // This allows subsequent wait_for_pattern to see output after this input
                 self.state.mark_command_start(terminal_id).await;
                 
-                // Send the input directly to the terminal with newline
-                let input_with_newline = format!("{}\n", value);
+                // Send the input directly to the terminal with appropriate line ending
+                let input_with_newline = format!("{}{}", value, ctx.line_ending());
                 let executor = self.executor.clone();
                 executor(terminal_id.clone(), input_with_newline).await
                     .map_err(|e| ToolError::ExecutionFailed(format!("Failed to send input: {}", e)))?;
@@ -646,7 +648,7 @@ impl Tool for WaitForPatternTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "wait_for_pattern".to_string(),
-            description: "Wait until one of the specified patterns appears in the terminal output, or until a shell prompt indicates command completion. Useful for waiting for command completion or specific prompts. Also automatically checks for shell prompt ($, #, %) every few seconds as a fallback.".to_string(),
+            description: "Wait until one of the specified patterns appears in the terminal output, or until a shell prompt indicates command completion. Useful for waiting for command completion or specific prompts. Also automatically checks for shell prompt ($, #, %, > for PowerShell) every few seconds as a fallback.".to_string(),
             parameters: ToolParameters::new()
                 .with_property(
                     "patterns",
@@ -661,7 +663,7 @@ impl Tool for WaitForPatternTool {
                 )
                 .with_property(
                     "check_shell_prompt",
-                    ParameterSchema::boolean().with_description("Also check for shell prompt ($, #, %) as indication of command completion. Default true."),
+                    ParameterSchema::boolean().with_description("Also check for shell prompt ($, #, %, > for PowerShell) as indication of command completion. Default true."),
                     false,
                 ),
         }

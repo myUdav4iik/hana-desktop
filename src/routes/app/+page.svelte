@@ -3,7 +3,7 @@
   import { parseSSHConnectionString } from "../../lib/ssh-service";
   import { getContext } from "svelte";
   import { fade } from "svelte/transition";
-  import { Server, Plus, Lock, RefreshCw, Loader2 } from "@lucide/svelte";
+  import { Server, Plus, Lock, RefreshCw, Loader2, Terminal, Usb } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import { createVaultDialogState } from "../../states/misc.svelte";
   import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState, vaultInitializingState } from "../../states/vaults.svelte";
@@ -11,6 +11,8 @@
 
   // Get the parent layout context for creating new tabs
   const createNewTerminalTab = getContext<(connectionInfo?: any) => void>('createNewTerminalTab');
+  const createLocalTerminalTab = getContext<() => void>('createLocalTerminalTab');
+  const createSerialTab = getContext<() => void>('createSerialTab');
 
   let connectionInput = $state("");
   let filteredHosts = $derived(() => {
@@ -113,12 +115,34 @@
 </script>
 
 <div class="relative h-full p-4">
-  <Input
-    bind:value={connectionInput}
-    placeholder="Search or enter host to quick connect (e.g., user@host)"
-    class="mb-4"
-    onkeydown={handleKeyDown}
-  />
+  <div class="flex gap-2 mb-4">
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={() => createLocalTerminalTab?.()}
+      class="flex items-center gap-1.5 px-2"
+      title="Open local terminal"
+    >
+      <Terminal size={16} />
+      <span class="text-xs">Terminal</span>
+    </Button>
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={() => createSerialTab?.()}
+      class="flex items-center gap-1.5 px-2"
+      title="Open serial connection"
+    >
+      <Usb size={16} />
+      <span class="text-xs">Serial</span>
+    </Button>
+    <Input
+      bind:value={connectionInput}
+      placeholder="Search or enter host to quick connect (e.g., user@host)"
+      class="flex-1"
+      onkeydown={handleKeyDown}
+    />
+  </div>
   
   {#if vaultInitializingState.value || hostsState.isLoading}
     <!-- Loading (shown during startup initialization or vault switch) -->
