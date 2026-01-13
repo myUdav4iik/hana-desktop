@@ -40,9 +40,9 @@ mod vault;
 
 use commands::agent_commands::AgentManagerState;
 use commands::auth_commands::AuthState;
-use commands::ssh_commands::SSHManagerState;
 use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
+use commands::ssh_commands::SSHManagerState;
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -195,7 +195,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Resized(size) => {
-                if let Ok(store) = window.app_handle().store("local_vaults_index.json") {
+                if let Ok(store) = window.app_handle().store("preferences.json") {
                     store.set("windowSizeX", size.width);
                     store.set("windowSizeY", size.height);
                 }

@@ -27,8 +27,7 @@
     {
       id: "welcome",
       title: "Welcome to Hana",
-      subtitle: "The future of SSH awaits",
-      description: "Get started in just a few steps",
+      description: "Do you want to proceed to onboarding or start right away with the default settings, no fuss?",
     },
     {
       id: "login",
@@ -161,6 +160,7 @@
         <h1 class="text-3xl font-semibold text-primary">{steps[0].title}</h1>
         <p class="text-muted-foreground">{steps[0].description}</p>
         <Button onclick={nextStep}>Get Started</Button>
+        <Button variant="ghost" onclick={onFinishOnboarding}>Skip Onboarding</Button>
       </div>
     {:else if currentStep === 1}
       <!-- Step 2: Login -->
