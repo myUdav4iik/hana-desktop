@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Terminal, Loader2, ChevronDown, Check, Lock, LogIn, Square, ExternalLink, Globe, ArrowUp } from "@lucide/svelte";
+	import { Terminal, Loader2, ChevronDown, Check, Lock, Square, ExternalLink, Globe, ArrowUp } from "@lucide/svelte";
 	import { fade, fly } from "svelte/transition";
 	import Button from "../ui/Button.svelte";
 	import Input from "../ui/Input.svelte";
@@ -545,12 +545,6 @@
 		};
 	});
 	
-	// Navigate to account panel for login
-	function goToAccountPanel() {
-		showModelDropdown = false;
-		window.dispatchEvent(new CustomEvent('navigate-to-panel', { detail: 'account' }));
-	}
-	
 	// Check login status and update model selection if needed
 	async function checkLoginAndSetupModels() {
 		try {
@@ -913,7 +907,17 @@
 					let isQuotaError = false;
 					
 					// Map structured error codes to user-friendly messages
-					if (errorStr.includes("quota_exceeded")) {
+					// Cancelled errors are handled silently (user initiated stop)
+					if (errorStr.includes("cancelled") || errorStr.includes("run cancelled")) {
+						// User cancelled - just clean up, no error message needed
+						updateMessages(msgs => msgs.filter(m => !m.isStreaming));
+						isTyping = false;
+						agentStatus = null;
+						isStopping = false;
+						currentRunId = null;
+						tick().then(scrollToBottom);
+						return;
+					} else if (errorStr.includes("quota_exceeded")) {
 						// Extract reset time if available
 						const match = String(event.error).match(/(\d+\/\d+)\s*tokens/i);
 						const usage = match ? match[1] : null;
@@ -1187,31 +1191,6 @@
 </script>
 
 <div class="flex flex-col h-full w-full {isPinned ? 'bg-background' : ''}">
-	<!-- AI Not Available Banner -->
-	{#if !checkingAvailability && !aiAvailability?.available}
-		<div class="p-4 bg-amber-500/10 border-b border-amber-500/20">
-			<div class="flex items-center gap-3">
-				<div class="size-10 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
-					<LogIn class="size-5 text-amber-500" />
-				</div>
-				<div class="flex-1">
-					<p class="text-sm font-medium text-amber-200">Sign in required</p>
-					<p class="text-xs text-amber-300/70">{aiAvailability?.reason || "Please log in to use Hana AI"}</p>
-				</div>
-				<Button 
-					variant="secondary" 
-					class="text-xs"
-					onclick={() => {
-						// Navigate to account settings
-						// This would need to be connected to your navigation system
-					}}
-				>
-					Sign In
-				</Button>
-			</div>
-		</div>
-	{/if}
-
 	<!-- Messages -->
 	<div class="flex-1 overflow-y-auto p-4 space-y-3 chat-scrollbar relative" bind:this={chatContainer}>
 		<!-- Connect overlay - shown when not connected -->
@@ -1413,21 +1392,8 @@
 							{/if}
 							
 							<!-- Hana Models -->
-							<div class="relative">
+							<div>
 								<div class="px-2.5 py-1.5 text-[9px] uppercase tracking-wider text-muted-foreground/60 font-medium">Hana AI</div>
-								
-								{#if !isLoggedIn}
-									<!-- Blur overlay with login message -->
-									<div class="absolute inset-0 top-6 z-10 flex items-center justify-center bg-background/60 backdrop-blur-[2px]">
-										<button 
-											class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary/80 border border-border/50 hover:bg-secondary hover:border-border transition-colors cursor-pointer"
-											onclick={goToAccountPanel}
-										>
-											<LogIn class="size-3 text-muted-foreground" />
-											<span class="text-[10px] text-muted-foreground">Log in to use Hana models</span>
-										</button>
-									</div>
-								{/if}
 								
 								<button
 									class="w-full flex items-start justify-between gap-2 px-2.5 py-2 transition-colors text-left {selectedModel === 'conductor' ? 'bg-secondary/30' : ''} {!isLoggedIn ? 'opacity-40 cursor-not-allowed' : 'hover:bg-secondary/50'}"
@@ -1525,10 +1491,6 @@
 				</div>
 				<span class="text-[10px] text-muted-foreground/60">Premium: 12% used</span>
 			</div>
-		{:else}
-			<p class="text-[10px] text-amber-400 mt-2 text-center" transition:fade={{ duration: 150 }}>
-				Sign in to your Hana account to use AI features
-			</p>
 		{/if}
 	</div>
 </div>

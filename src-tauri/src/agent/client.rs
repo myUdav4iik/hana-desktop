@@ -5,8 +5,9 @@
 use super::types::*;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::sync::mpsc;
 
 /// Configuration for the OpenAI client
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -378,6 +379,156 @@ impl OpenAIClient {
         Ok((assistant_message, usage))
     }
 
+    /// Make a chat completion request with cancellation support
+    /// This version checks the cancel flag periodically during the request
+    pub async fn chat_completion_cancellable(
+        &self,
+        messages: &[Message],
+        tools: Option<&[ToolDefinition]>,
+        settings: &ModelSettings,
+        cancel_flag: Option<Arc<AtomicBool>>,
+    ) -> Result<(AssistantMessage, RequestUsage), ClientError> {
+        // If no cancel flag, just use the regular method
+        let cancel_flag = match cancel_flag {
+            Some(flag) => flag,
+            None => return self.chat_completion(messages, tools, settings).await,
+        };
+
+        // Check cancellation before starting
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err(ClientError::Cancelled);
+        }
+
+        let url = Self::normalize_api_url(&self.config.api_base_url);
+
+        let is_gpt5 = Self::is_gpt5_model(&self.config.model);
+        
+        let (max_tokens, max_completion_tokens) = if is_gpt5 {
+            (None, settings.max_tokens)
+        } else {
+            (settings.max_tokens, None)
+        };
+
+        let temperature = if is_gpt5 { None } else { settings.temperature };
+
+        let request = ChatCompletionRequest {
+            model: self.config.model.clone(),
+            messages: self.messages_to_api(messages),
+            temperature,
+            max_tokens,
+            max_completion_tokens,
+            stream: Some(false),
+            tools: tools.map(|t| self.tools_to_api(t)),
+        };
+
+        let mut req_builder = self.client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .json(&request);
+
+        if let Some(key) = &self.config.api_key {
+            req_builder = req_builder.header("Authorization", format!("Bearer {}", key));
+        }
+
+        // Use tokio::select! to race the HTTP request against cancellation checks
+        let http_future = req_builder.send();
+        
+        // Check cancellation every 100ms while waiting for the request
+        let response = tokio::select! {
+            biased;
+            
+            result = http_future => {
+                result.map_err(|e| {
+                    if e.is_connect() || e.is_timeout() {
+                        ClientError::ConnectionFailed
+                    } else {
+                        ClientError::ConnectionFailed
+                    }
+                })?
+            }
+            _ = Self::wait_for_cancellation(cancel_flag.clone()) => {
+                return Err(ClientError::Cancelled);
+            }
+        };
+
+        // Check cancellation after response received but before processing
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err(ClientError::Cancelled);
+        }
+
+        let status = response.status();
+
+        if !status.is_success() {
+            let status_code = status.as_u16();
+            let error_text = response.text().await.unwrap_or_default();
+            
+            return Err(match status_code {
+                401 | 403 => ClientError::Unauthorized,
+                404 => ClientError::NotFound,
+                429 => ClientError::RateLimited,
+                500..=599 => {
+                    if error_text.to_lowercase().contains("quota") {
+                        ClientError::QuotaExceeded(error_text)
+                    } else {
+                        ClientError::ServerError(status_code)
+                    }
+                }
+                _ => {
+                    if error_text.to_lowercase().contains("quota") {
+                        ClientError::QuotaExceeded(error_text)
+                    } else {
+                        ClientError::ApiError(status_code, error_text)
+                    }
+                }
+            });
+        }
+
+        let response: ChatCompletionResponse = response
+            .json()
+            .await
+            .map_err(|e| ClientError::ParseError(e.to_string()))?;
+
+        let choice = response.choices.into_iter().next()
+            .ok_or_else(|| ClientError::ParseError("No choices in response".to_string()))?;
+
+        let tool_calls: Vec<ToolCall> = choice.message.tool_calls
+            .unwrap_or_default()
+            .into_iter()
+            .map(|tc| {
+                let args: serde_json::Value = serde_json::from_str(&tc.function.arguments)
+                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+                ToolCall {
+                    id: tc.id,
+                    name: tc.function.name,
+                    arguments: args,
+                }
+            })
+            .collect();
+
+        let assistant_message = AssistantMessage {
+            content: choice.message.content,
+            tool_calls,
+            timestamp: chrono::Utc::now(),
+        };
+
+        let usage = response.usage.map(|u| RequestUsage {
+            input_tokens: u.prompt_tokens,
+            output_tokens: u.completion_tokens,
+        }).unwrap_or_default();
+
+        Ok((assistant_message, usage))
+    }
+
+    /// Helper that waits until the cancel flag is set
+    async fn wait_for_cancellation(cancel_flag: Arc<AtomicBool>) {
+        loop {
+            if cancel_flag.load(Ordering::SeqCst) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     pub fn config(&self) -> &ClientConfig {
         &self.config
     }
@@ -401,6 +552,8 @@ pub enum ClientError {
     ApiError(u16, String),
     /// Failed to parse response
     ParseError(String),
+    /// Request was cancelled by user
+    Cancelled,
 }
 
 impl std::fmt::Display for ClientError {
@@ -414,6 +567,7 @@ impl std::fmt::Display for ClientError {
             ClientError::QuotaExceeded(msg) => write!(f, "quota_exceeded: {}", msg),
             ClientError::ApiError(code, msg) => write!(f, "api_error_{}: {}", code, msg),
             ClientError::ParseError(s) => write!(f, "parse_error: {}", s),
+            ClientError::Cancelled => write!(f, "cancelled"),
         }
     }
 }

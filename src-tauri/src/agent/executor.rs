@@ -232,15 +232,29 @@ impl Agent {
                 };
             }
 
-            // Make API request (non-streaming for now, can add true streaming later)
-            let (assistant_msg, req_usage) = match self.client.chat_completion(
+            // Make API request with cancellation support
+            let (assistant_msg, req_usage) = match self.client.chat_completion_cancellable(
                 &messages,
                 tools_option,
                 &self.config.model_settings,
+                ctx.cancel_flag.clone(),
             ).await {
                 Ok(result) => result,
                 Err(e) => {
                     let error = e.to_string();
+                    // Handle cancellation specifically
+                    if matches!(e, super::client::ClientError::Cancelled) {
+                        let error = "Run cancelled by user".to_string();
+                        let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
+                        return AgentRunResult {
+                            output: String::new(),
+                            messages,
+                            usage,
+                            run_id,
+                            success: false,
+                            error: Some(error),
+                        };
+                    }
                     let _ = event_tx.send(AgentStreamEvent::RunError { run_id: run_id.clone(), error: error.clone() }).await;
                     return AgentRunResult {
                         output: String::new(),
