@@ -33,6 +33,7 @@ use tokio::sync::Mutex;
 
 mod agent;
 mod commands;
+mod keystore;
 mod oauth;
 mod ssh;
 mod utils;
@@ -43,6 +44,7 @@ use commands::auth_commands::AuthState;
 use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
 use commands::ssh_commands::SSHManagerState;
+use commands::vault_commands::KeyStoreManagerState;
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
@@ -253,6 +255,11 @@ pub fn run() {
             let vault_manager = vault::manager::VaultManager::new();
             app.manage(Arc::new(Mutex::new(vault_manager)) as VaultManagerState);
 
+            // Initialize KeyStore manager
+            let keystore_manager = keystore::KeyStoreManager::init(app.handle())
+                .expect("Failed to initialize KeyStore");
+            app.manage(Arc::new(Mutex::new(keystore_manager)) as KeyStoreManagerState);
+
             // Create PTY manager for local terminals
             let pty_manager = Arc::new(Mutex::new(PtyManager::new())) as PtyManagerState;
             app.manage(pty_manager.clone());
@@ -324,6 +331,7 @@ pub fn run() {
             commands::agent_commands::feed_agent_terminal_output,
             commands::agent_commands::submit_agent_user_input,
             commands::vault_commands::check_vault_password_exists,
+            commands::vault_commands::remove_vault_from_keystore,
             commands::vault_commands::get_selected_vault_id,
             commands::vault_commands::lock_vault,
             commands::vault_commands::get_hosts,

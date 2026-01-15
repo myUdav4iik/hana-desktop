@@ -8,9 +8,10 @@
     Check,
     Lock,
     Unlock,
+    KeyRound,
   } from "@lucide/svelte";
   import type { VaultMetadata } from "$lib/vaults";
-  import { listVaults, selectVault, checkVaultPasswordExists, getHosts, getCredentials } from "$lib/vaults";
+  import { listVaults, selectVault, getHosts, getCredentials } from "$lib/vaults";
   import { activeVaultIdState, vaultsState, vaultUnlockDialogState, hostsState, credentialsState, vaultInitializingState } from "../states/vaults.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
   import { setPreference, getPreference } from "$lib/misc";
@@ -130,12 +131,10 @@
     credentialsState.clear();
     credentialsState.setLoading(true);
 
-    // Try to unlock with keyring password first
-    try {
-      const hasPassword = await checkVaultPasswordExists(vault.id);
-      
-      if (hasPassword) {
-        // Try automatic unlock with stored password
+    // Check if vault can auto-unlock from KeyStore
+    if (vault.canAutoUnlock) {
+      try {
+        // Try automatic unlock with KeyStore
         await selectVault(vault.id);
         activeVaultIdState.set(vault.id);
         
@@ -147,21 +146,21 @@
         vaultsState.set(vaults);
         
         await loadVaultData();
-      } else {
-        // Need to prompt for password - clear loading since user needs to interact
+      } catch (err) {
+        // KeyStore password didn't work, ask user
+        console.error("Auto-unlock failed:", err);
         hostsState.setLoading(false);
         credentialsState.setLoading(false);
         vaultUnlockDialogState.open(vault);
       }
-    } catch (err) {
-      // Password from keyring didn't work, ask user
-      console.error("Auto-unlock failed:", err);
+    } else {
+      // No key in KeyStore, prompt for password
       hostsState.setLoading(false);
       credentialsState.setLoading(false);
       vaultUnlockDialogState.open(vault);
-    } finally {
-      isSwitchingVault = false;
     }
+    
+    isSwitchingVault = false;
   }
 
   function handleAddVault() {
@@ -199,8 +198,10 @@
   >
     {#if getActiveVault()?.isUnlocked}
       <Unlock size={10} class="shrink-0 text-green-400" />
+    {:else if getActiveVault()?.canAutoUnlock}
+      <Lock size={10} class="shrink-0 text-muted-foreground" />
     {:else if getActiveVault()}
-      <Lock size={10} class="shrink-0 text-yellow-400" />
+      <KeyRound size={10} class="shrink-0 text-yellow-400" />
     {:else}
       <div
         class="w-1.5 h-1.5 rounded-full shrink-0 bg-muted-foreground"
@@ -249,8 +250,10 @@
                 {vault.name}
                 {#if vault.isUnlocked}
                   <Unlock size={12} class="text-green-400" />
-                {:else}
+                {:else if vault.canAutoUnlock}
                   <Lock size={12} class="text-muted-foreground" />
+                {:else}
+                  <KeyRound size={12} class="text-yellow-400" title="Manual unlock required" />
                 {/if}
               </div>
               <div class="text-[10px] text-white/40 truncate capitalize">
@@ -262,6 +265,9 @@
                   Sync Server Vault
                 {:else}
                   Unknown Location
+                {/if}
+                {#if !vault.canAutoUnlock && !vault.isUnlocked}
+                  <span class="text-yellow-400/70"> · Requires password</span>
                 {/if}
               </div>
             </div>

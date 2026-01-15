@@ -40,6 +40,7 @@ open = "5.3.2"
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"
+aes-gcm = "0.10"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 url = "2.5"
 hex = "0.4"

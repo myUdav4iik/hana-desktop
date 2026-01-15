@@ -121,7 +121,7 @@
     <div class="flex items-center gap-2">
       <Checkbox id="savePassword" bind:checked={savePassword} />
       <label for="savePassword" class="text-sm text-muted-foreground cursor-pointer">
-        Remember password in system keyring
+        Remember in KeyStore for auto-unlock
       </label>
     </div>
   </div>

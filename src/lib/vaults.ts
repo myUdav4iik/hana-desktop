@@ -7,6 +7,7 @@ export interface VaultMetadata {
   name: string;
   sourceType: 'local' | 'cloud' | 'syncServer';
   isUnlocked: boolean;
+  canAutoUnlock: boolean;
 }
 
 export interface Host {
@@ -61,6 +62,10 @@ export function selectVault(vaultId: number, password?: string, savePassword?: b
 
 export function checkVaultPasswordExists(vaultId: number): Promise<boolean> {
   return invoke<boolean>('check_vault_password_exists', { vaultId });
+}
+
+export function removeVaultFromKeystore(vaultId: number): Promise<boolean> {
+  return invoke<boolean>('remove_vault_from_keystore', { vaultId });
 }
 
 export function getSelectedVaultId(): Promise<number | null> {

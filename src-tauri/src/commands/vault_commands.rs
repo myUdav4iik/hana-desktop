@@ -1,4 +1,4 @@
-use crate::{oauth::TokenStorage, vault::{VaultManager, VaultType}};
+use crate::{keystore::KeyStoreManager, vault::{VaultManager, VaultType}};
 use std::sync::Arc;
 use hana_vault::{Host, Credential, CredentialType};
 use serde::{Deserialize, Serialize};
@@ -7,6 +7,7 @@ use tauri::State;
 use uuid::Uuid;
 
 pub type VaultManagerState = Arc<tauri::async_runtime::Mutex<VaultManager>>;
+pub type KeyStoreManagerState = Arc<tauri::async_runtime::Mutex<KeyStoreManager>>;
 
 #[derive(Serialize)]
 pub struct VaultInfo {
@@ -16,6 +17,8 @@ pub struct VaultInfo {
     pub source_type: String,
     #[serde(rename = "isUnlocked")]
     pub is_unlocked: bool,
+    #[serde(rename = "canAutoUnlock")]
+    pub can_auto_unlock: bool,
 }
 
 #[derive(Serialize)]
@@ -89,8 +92,13 @@ fn string_to_credential_type(s: &str) -> CredentialType {
 }
 
 #[tauri::command]
-pub async fn list_vaults(app_handle: tauri::AppHandle, vault_manager: State<'_, VaultManagerState>) -> Result<Vec<VaultInfo>, String> {
+pub async fn list_vaults(
+    app_handle: tauri::AppHandle, 
+    vault_manager: State<'_, VaultManagerState>,
+    keystore_manager: State<'_, KeyStoreManagerState>,
+) -> Result<Vec<VaultInfo>, String> {
     let mut manager = vault_manager.inner().lock().await;
+    let keystore = keystore_manager.inner().lock().await;
     
     // First get vaults (mutable borrow)
     let _ = manager.get_vaults(app_handle).await;
@@ -105,66 +113,102 @@ pub async fn list_vaults(app_handle: tauri::AppHandle, vault_manager: State<'_, 
             VaultType::Local => "local",
             VaultType::Cloud => "cloud",
         };
+        
+        // Check if we have a key for this vault in the keystore
+        let can_auto_unlock = vault_item.storage.get_uid()
+            .map(|uid| keystore.has_vault_key(&uid))
+            .unwrap_or(false);
+        
         VaultInfo {
             id: index,
             name: vault_item.storage.get_name(),
             source_type: source_type.to_string(),
             is_unlocked: selected == Some(index) && has_current,
+            can_auto_unlock,
         }
     }).collect();
 
     Ok(vaults_frontend)
 }
 
-/// Check if a vault password exists in keyring
+/// Check if a vault key exists in the KeyStore
 #[tauri::command]
 pub async fn check_vault_password_exists(
     vault_manager: State<'_, VaultManagerState>,
+    keystore_manager: State<'_, KeyStoreManagerState>,
     vault_id: usize,
 ) -> Result<bool, String> {
     let manager = vault_manager.inner().lock().await;
+    let keystore = keystore_manager.inner().lock().await;
     
     if vault_id >= manager.get_cached_vaults().len() {
         return Err("Invalid vault ID".to_string());
     }
 
     let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
-    Ok(TokenStorage::get_vault_password(&uid).is_ok())
+    Ok(keystore.has_vault_key(&uid))
 }
 
-/// Select and unlock a vault - tries keyring first, then uses provided password
+/// Select and unlock a vault - tries KeyStore first, then uses provided password
 #[tauri::command]
 pub async fn select_vault(
     vault_manager: State<'_, VaultManagerState>,
+    keystore_manager: State<'_, KeyStoreManagerState>,
     vault_id: usize,
     password: Option<String>,
     save_password: Option<bool>,
 ) -> Result<(), String> {
     let mut manager = vault_manager.inner().lock().await;
+    let mut keystore = keystore_manager.inner().lock().await;
 
     if vault_id >= manager.get_cached_vaults().len() {
         return Err("Invalid vault ID".to_string());
     }
 
     let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
+    let vault_name = manager.get_cached_vaults()[vault_id].storage.get_name();
 
-    // Try to get password from keyring first
+    // Try to get password from KeyStore first
     let pass_to_use = if let Some(provided_password) = password.clone() {
         provided_password
     } else {
-        TokenStorage::get_vault_password(&uid).map_err(|_| "Password required".to_string())?
+        keystore.get_vault_password(&uid).ok_or("Password required".to_string())?
     };
 
     match manager.unlock_vault(vault_id, &pass_to_use) {
         Ok(_) => {
-            // Save password to keyring if requested
-            if save_password.unwrap_or(false) && password.is_some() {
-                let _ = TokenStorage::store_vault_password(&uid, &pass_to_use);
+            // Save password to KeyStore if requested (default is true for new vaults)
+            if save_password.unwrap_or(true) {
+                keystore.upsert_vault_key(&uid, &pass_to_use, &vault_name)
+                    .map_err(|e| format!("Failed to save password to KeyStore: {}", e))?;
             }
+            
+            // Mark as used
+            let _ = keystore.mark_vault_used(&uid);
+            
             Ok(())
         },
         Err(e) => Err(e),
     }
+}
+
+/// Remove a vault key from the KeyStore (for manual unlock requirement)
+#[tauri::command]
+pub async fn remove_vault_from_keystore(
+    vault_manager: State<'_, VaultManagerState>,
+    keystore_manager: State<'_, KeyStoreManagerState>,
+    vault_id: usize,
+) -> Result<bool, String> {
+    let manager = vault_manager.inner().lock().await;
+    let mut keystore = keystore_manager.inner().lock().await;
+    
+    if vault_id >= manager.get_cached_vaults().len() {
+        return Err("Invalid vault ID".to_string());
+    }
+
+    let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
+    keystore.remove_vault_key(&uid)
+        .map_err(|e| format!("Failed to remove vault key from KeyStore: {}", e))
 }
 
 /// Get the currently selected vault index
@@ -190,6 +234,7 @@ pub async fn lock_vault(
 pub async fn create_vault(
     app_handle: tauri::AppHandle,
     vault_manager: State<'_, VaultManagerState>,
+    keystore_manager: State<'_, KeyStoreManagerState>,
     name: String,
     vault_type: VaultType,
     password: String,
@@ -197,16 +242,19 @@ pub async fn create_vault(
     save_password: Option<bool>,
 ) -> Result<VaultInfo, String> {
     let mut manager = vault_manager.inner().lock().await;
+    let mut keystore = keystore_manager.inner().lock().await;
+    
     manager
         .create_vault(app_handle.clone(), name.clone(), vault_type.clone(), password.clone(), config)
         .await?;
 
     let vault_index = manager.get_cached_vaults().len() - 1;
     
-    // Save password to keyring if requested
+    // Save password to KeyStore (always save for new vaults by default)
     if save_password.unwrap_or(true) {
         if let Ok(uid) = manager.get_cached_vaults()[vault_index].storage.get_uid() {
-            let _ = TokenStorage::store_vault_password(&uid, &password);
+            keystore.upsert_vault_key(&uid, &password, &name)
+                .map_err(|e| format!("Failed to save password to KeyStore: {}", e))?;
         }
     }
 
@@ -220,6 +268,7 @@ pub async fn create_vault(
         name,
         source_type: source_type.to_string(),
         is_unlocked: true,
+        can_auto_unlock: save_password.unwrap_or(true),
     })
 }
 
