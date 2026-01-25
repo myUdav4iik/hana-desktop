@@ -18,3 +18,6 @@ pub use pty_commands::*;
 
 pub mod serial_commands;
 pub use serial_commands::*;
+
+pub mod notification_commands;
+pub use notification_commands::*;

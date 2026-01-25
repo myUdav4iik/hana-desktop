@@ -46,6 +46,7 @@ use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
 use commands::ssh_commands::SSHManagerState;
 use commands::vault_commands::KeyStoreManagerState;
+use commands::notification_commands::{NotificationManager, NotificationState};
 
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
@@ -276,6 +277,9 @@ pub fn run() {
             let agent_manager = AgentManagerState::new(ssh_manager_state, pty_manager);
             app.manage(agent_manager);
 
+            let notification_manager = NotificationManager::new();
+            app.manage(NotificationState(Arc::new(notification_manager)));
+
             app.manage(AuthState::new(OAuthConfig::load()));
 
             #[cfg(any(windows, target_os = "linux"))]
@@ -363,6 +367,10 @@ pub fn run() {
             commands::serial_commands::get_parity_options,
             commands::serial_commands::get_flow_control_options,
             commands::serial_commands::get_charset_options,
+            commands::notification_commands::get_notifications,
+            commands::notification_commands::mark_as_read,
+            commands::notification_commands::clear_notifications,
+            commands::notification_commands::send_notification,
         ])
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

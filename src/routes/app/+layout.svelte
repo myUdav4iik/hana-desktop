@@ -34,6 +34,7 @@
   import { listVaults, getHosts, getCredentials } from "$lib/vaults";
   import { hostsState, credentialsState } from "../../states/vaults.svelte";
   import { tabsState } from "../../states/tabs.svelte";
+  import { sendNotification } from "$lib/notifications";
 
   const isMac = platformState.value === "macos";
   const isLinux = platformState.value === "linux";
@@ -72,6 +73,12 @@
       // The AI panel will listen for this event to receive the message
     };
     window.addEventListener('hana-mention', handleHanaMention as EventListener);
+  });
+
+  $effect(() => {
+    setTimeout(() => {
+      sendNotification("This is a test", "This is the detailed message of the test notification.", "info");
+    }, 3000);
   });
 
   let resizing = false;
