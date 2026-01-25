@@ -44,7 +44,7 @@ aes-gcm = "0.10"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 url = "2.5"
 hex = "0.4"
-hana-vault = "2"
+hana-vault = "3"
 regex = "1"
 serialport = "4"
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]

@@ -24,6 +24,20 @@
     }
   },
   "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["hev"],
+        "name": "Hana Vault",
+        "description": "Hana Encrypted Vault File",
+        "role": "Editor"
+      },
+      {
+        "ext": ["heks"],
+        "name": "Hana KeyStore",
+        "description": "Hana Encrypted KeyStore File",
+        "role": "Viewer"
+      }
+    ],
     "publisher": "Maciej Gomoła",
     "active": true,
     "targets": "all",

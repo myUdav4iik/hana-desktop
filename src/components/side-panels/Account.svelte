@@ -75,9 +75,10 @@
       userInfo = freshInfo;
     } catch (error) {
       console.error("Failed to refresh user info:", error);
-      if (typeof error === "string" && error.includes("invalid_token")) {
-        goto("/onboarding");
-      }
+      logout();
+      // if (typeof error === "string" && error.includes("invalid_token")) {
+      //   goto("/onboarding");
+      // }
       // Keep the cached data if refresh fails
     } finally {
       isRefreshing = false;

@@ -150,12 +150,10 @@ export function createTerminalInstance(
     autocomplete.setEnabled(appSettingsState.autocompleteEnabled);
     autocompleteInstances.set(terminalId, autocomplete);
 
-    // Listen for settings changes
-    if (typeof window !== 'undefined') {
-      window.addEventListener('settings-changed', () => {
-        autocomplete?.setEnabled(appSettingsState.autocompleteEnabled);
-      });
-    }
+    // Subscribe to settings changes using the reactive subscription pattern
+    appSettingsState.subscribe((settings) => {
+      autocomplete?.setEnabled(settings.autocompleteEnabled);
+    });
   }
   
   return { terminal, fitAddon, autocomplete };

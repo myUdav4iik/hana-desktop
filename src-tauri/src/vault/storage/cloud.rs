@@ -1,4 +1,4 @@
-use hana_vault::{Result, Vault, VaultError};
+use hana_vault::{Result, SecretKey, Vault, VaultError};
 use super::VaultStorage; // relative import since we are in storage module
 use reqwest::header::{ACCEPT, AUTHORIZATION};
 use sha2::{Digest, Sha256};
@@ -46,9 +46,10 @@ impl CloudStorage {
 }
 
 impl VaultStorage for CloudStorage {
-    fn fetch(&self, password: &str) -> Result<Vault> {
+    fn fetch(&self, key: &SecretKey) -> Result<Vault> {
         let url = format!("{}/api/v1/vaults/{}", self.base_uri, self.id);
         let access_token = self.access_token.clone();
+        let key = key.clone();
         
         let (bytes, server_hash) = run_blocking(async move {
             let client = reqwest::Client::new();
@@ -91,7 +92,7 @@ impl VaultStorage for CloudStorage {
             ));
         }
 
-        Vault::load_from_bytes(&bytes, password)
+        Vault::load_from_bytes(&bytes, key)
     }
 
     fn save(&self, _vault: &Vault) -> Result<()> {
@@ -213,7 +214,7 @@ pub async fn find_vaults(_app_handle: &tauri::AppHandle) -> Result<Vec<Box<dyn V
 pub async fn create_vault(
     _app_handle: &tauri::AppHandle,
     name: String,
-    password: String,
+    key: SecretKey,
 ) -> Result<CloudStorage> {
     let access_token = TokenStorage::get_access_token()
         .map_err(|e| VaultError::NotFound(format!("Failed to get access token: {}", e)))?;
@@ -223,7 +224,7 @@ pub async fn create_vault(
         .unwrap();
 
     // Create a new vault and export it
-    let vault = Vault::new(&password)
+    let vault = Vault::new(key)
         .map_err(|e| VaultError::NotFound(format!("Failed to create local vault: {}", e)))?;
     
     let bytes = vault.export_to_bytes()

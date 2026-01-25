@@ -1,9 +1,10 @@
-use super::types::KeyStore;
+use crate::security::{UniversalEncryption, credentials::retrieve_binary};
+
+use super::types::{KeyStore, VaultEncryptionKey, VAULT_KEY_SIZE};
 use aes_gcm::{
     aead::{Aead, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
-use keyring::Entry;
 use rand::RngCore;
 use std::fs;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ const SERVICE_NAME: &str = "com.hanassh.desktop";
 const KEYSTORE_KEY_NAME: &str = "keystore_encryption_key";
 const KEYSTORE_FILENAME: &str = "keystore.heks";
 const NONCE_SIZE: usize = 12;
-const KEY_SIZE: usize = 32;
+const KEY_SIZE: usize = 32; // AES-256-GCM key size for KeyStore encryption
 
 #[derive(Debug)]
 pub enum KeyStoreError {
@@ -61,7 +62,8 @@ impl KeyStoreManager {
         let file_path = app_data_dir.join(KEYSTORE_FILENAME);
         
         // Get or create encryption key from keyring
-        let encryption_key = Self::get_or_create_encryption_key()?;
+        let encryption_provider = UniversalEncryption::new(app_handle);
+        let encryption_key = encryption_provider.get_master_key();
 
         // Load existing keystore or create new one
         let keystore = if file_path.exists() {
@@ -70,9 +72,9 @@ impl KeyStoreManager {
             KeyStore::new()
         };
 
-        let mut manager = Self {
+        let manager = Self {
             keystore,
-            encryption_key,
+            encryption_key: *encryption_key,
             file_path,
         };
 
@@ -82,42 +84,6 @@ impl KeyStoreManager {
         }
 
         Ok(manager)
-    }
-
-    /// Get or create the encryption key from the system keyring
-    fn get_or_create_encryption_key() -> Result<[u8; KEY_SIZE]> {
-        let entry = Entry::new(SERVICE_NAME, KEYSTORE_KEY_NAME)
-            .map_err(|e| KeyStoreError::KeyringError(format!("Failed to create keyring entry: {}", e)))?;
-
-        // Try to get existing key
-        match entry.get_password() {
-            Ok(key_hex) => {
-                // Decode the hex-encoded key
-                let key_bytes = hex::decode(&key_hex)
-                    .map_err(|e| KeyStoreError::KeyringError(format!("Failed to decode key: {}", e)))?;
-                
-                if key_bytes.len() != KEY_SIZE {
-                    return Err(KeyStoreError::KeyringError("Invalid key size".to_string()));
-                }
-                
-                let mut key = [0u8; KEY_SIZE];
-                key.copy_from_slice(&key_bytes);
-                Ok(key)
-            }
-            Err(_) => {
-                // Generate new random key
-                let mut key = [0u8; KEY_SIZE];
-                OsRng.fill_bytes(&mut key);
-                
-                // Store as hex in keyring
-                let key_hex = hex::encode(&key);
-                entry
-                    .set_password(&key_hex)
-                    .map_err(|e| KeyStoreError::KeyringError(format!("Failed to store key: {}", e)))?;
-                
-                Ok(key)
-            }
-        }
     }
 
     /// Load and decrypt the keystore from disk
@@ -136,9 +102,13 @@ impl KeyStoreManager {
         let cipher = Aes256Gcm::new_from_slice(key)
             .map_err(|e| KeyStoreError::EncryptionError(e.to_string()))?;
         
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|e| KeyStoreError::DecryptionError(format!("Failed to decrypt keystore: {}", e)))?;
+        let plaintext = match cipher.decrypt(nonce, ciphertext) {
+            Ok(pt) => pt,
+            Err(e) => {
+                dbg!(e);
+                return Ok(KeyStore::new());
+            }
+        };
 
         // Deserialize
         serde_json::from_slice(&plaintext)
@@ -176,14 +146,32 @@ impl KeyStoreManager {
     }
 
     /// Add or update a vault key
-    pub fn upsert_vault_key(&mut self, vault_uid: &str, password: &str, vault_name: &str) -> Result<()> {
-        self.keystore.upsert_vault_key(vault_uid, password, vault_name);
+    pub fn upsert_vault_key(&mut self, vault_uid: &str, key: VaultEncryptionKey, vault_name: &str) -> Result<()> {
+        self.keystore.upsert_vault_key(vault_uid, key, vault_name);
         self.save()
     }
 
-    /// Get a vault's password from the keystore
-    pub fn get_vault_password(&self, vault_uid: &str) -> Option<String> {
-        self.keystore.get_vault_key(vault_uid).map(|k| k.password.clone())
+    /// Store a vault key from raw bytes (32-byte AES-256-GCM key)
+    pub fn upsert_vault_key_bytes(&mut self, vault_uid: &str, key_bytes: [u8; VAULT_KEY_SIZE], vault_name: &str) -> Result<()> {
+        let key = VaultEncryptionKey::from_bytes(key_bytes);
+        self.upsert_vault_key(vault_uid, key, vault_name)
+    }
+
+    /// Store a vault key from a base64-encoded string
+    pub fn upsert_vault_key_base64(&mut self, vault_uid: &str, key_base64: &str, vault_name: &str) -> Result<()> {
+        let key = VaultEncryptionKey::from_base64(key_base64)
+            .map_err(|e| KeyStoreError::SerializationError(format!("Invalid base64 key: {}", e)))?;
+        self.upsert_vault_key(vault_uid, key, vault_name)
+    }
+
+    /// Get a vault's encryption key as raw bytes
+    pub fn get_vault_key(&self, vault_uid: &str) -> Option<[u8; VAULT_KEY_SIZE]> {
+        self.keystore.get_vault_key_bytes(vault_uid)
+    }
+
+    /// Get a vault's encryption key as a base64-encoded string
+    pub fn get_vault_key_base64(&self, vault_uid: &str) -> Option<String> {
+        self.keystore.get_vault_key(vault_uid).map(|entry| entry.key.to_base64())
     }
 
     /// Check if a vault key exists in the keystore

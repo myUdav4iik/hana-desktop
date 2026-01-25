@@ -116,6 +116,7 @@
     --color-titlebar-background: var(--titlebar-background);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    --color-dialog: var(--dialog);
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-muted: var(--muted);
@@ -135,6 +136,8 @@
     --titlebar-background: #000000;
     --primary: #ffffff;
     --primary-foreground: #000000;
+    --dialog: #0f0f0f;
+    
     --secondary: #4a4a4a;
     --secondary-foreground: #ffffff;
     --muted: #313131;

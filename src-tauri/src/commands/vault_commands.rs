@@ -1,6 +1,6 @@
-use crate::{keystore::KeyStoreManager, vault::{VaultManager, VaultType}};
+use crate::{keystore::{KeyStoreManager, VaultEncryptionKey, VAULT_KEY_SIZE}, vault::{VaultManager, VaultType}};
 use std::sync::Arc;
-use hana_vault::{Host, Credential, CredentialType};
+use hana_vault::{Host, Credential, CredentialType, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
@@ -149,14 +149,17 @@ pub async fn check_vault_password_exists(
     Ok(keystore.has_vault_key(&uid))
 }
 
-/// Select and unlock a vault - tries KeyStore first, then uses provided password
+/// Select and unlock a vault - tries KeyStore first, then uses provided key
+/// 
+/// The `key` parameter should be a base64-encoded 32-byte AES-256-GCM key.
+/// If not provided, attempts to retrieve the key from the KeyStore.
 #[tauri::command]
 pub async fn select_vault(
     vault_manager: State<'_, VaultManagerState>,
     keystore_manager: State<'_, KeyStoreManagerState>,
     vault_id: usize,
-    password: Option<String>,
-    save_password: Option<bool>,
+    key: Option<String>,
+    save_key: Option<bool>,
 ) -> Result<(), String> {
     let mut manager = vault_manager.inner().lock().await;
     let mut keystore = keystore_manager.inner().lock().await;
@@ -168,19 +171,26 @@ pub async fn select_vault(
     let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
     let vault_name = manager.get_cached_vaults()[vault_id].storage.get_name();
 
-    // Try to get password from KeyStore first
-    let pass_to_use = if let Some(provided_password) = password.clone() {
-        provided_password
+    // Get key bytes - either from provided base64 string or from KeyStore
+    let key_bytes: [u8; VAULT_KEY_SIZE] = if let Some(key_base64) = key.clone() {
+        // Decode base64 key from frontend
+        let key_obj = VaultEncryptionKey::from_base64(&key_base64)
+            .map_err(|e| format!("Invalid key format: {}", e))?;
+        *key_obj.as_bytes()
     } else {
-        keystore.get_vault_password(&uid).ok_or("Password required".to_string())?
+        // Try to get from KeyStore
+        keystore.get_vault_key(&uid).ok_or("Key required - vault not in KeyStore".to_string())?
     };
 
-    match manager.unlock_vault(vault_id, &pass_to_use) {
+    // Convert to SecretKey for hana_vault
+    let secret_key = SecretKey::from_bytes(&key_bytes);
+
+    match manager.unlock_vault(vault_id, &secret_key) {
         Ok(_) => {
-            // Save password to KeyStore if requested (default is true for new vaults)
-            if save_password.unwrap_or(true) {
-                keystore.upsert_vault_key(&uid, &pass_to_use, &vault_name)
-                    .map_err(|e| format!("Failed to save password to KeyStore: {}", e))?;
+            // Save key to KeyStore if requested (default is true for new vaults)
+            if save_key.unwrap_or(true) && key.is_some() {
+                keystore.upsert_vault_key_bytes(&uid, key_bytes, &vault_name)
+                    .map_err(|e| format!("Failed to save key to KeyStore: {}", e))?;
             }
             
             // Mark as used
@@ -230,6 +240,9 @@ pub async fn lock_vault(
     Ok(())
 }
 
+/// Create a new vault with a randomly generated AES-256-GCM key
+/// 
+/// Returns the vault info. The generated key is automatically stored in the KeyStore.
 #[tauri::command]
 pub async fn create_vault(
     app_handle: tauri::AppHandle,
@@ -237,25 +250,26 @@ pub async fn create_vault(
     keystore_manager: State<'_, KeyStoreManagerState>,
     name: String,
     vault_type: VaultType,
-    password: String,
     config: Option<Value>,
-    save_password: Option<bool>,
 ) -> Result<VaultInfo, String> {
     let mut manager = vault_manager.inner().lock().await;
     let mut keystore = keystore_manager.inner().lock().await;
     
+    // Generate a new random encryption key for this vault
+    let vault_key = VaultEncryptionKey::generate();
+    let key_bytes = *vault_key.as_bytes();
+    let secret_key = SecretKey::from_bytes(&key_bytes);
+    
     manager
-        .create_vault(app_handle.clone(), name.clone(), vault_type.clone(), password.clone(), config)
+        .create_vault(app_handle.clone(), name.clone(), vault_type.clone(), secret_key, config)
         .await?;
 
     let vault_index = manager.get_cached_vaults().len() - 1;
     
-    // Save password to KeyStore (always save for new vaults by default)
-    if save_password.unwrap_or(true) {
-        if let Ok(uid) = manager.get_cached_vaults()[vault_index].storage.get_uid() {
-            keystore.upsert_vault_key(&uid, &password, &name)
-                .map_err(|e| format!("Failed to save password to KeyStore: {}", e))?;
-        }
+    // Always save key to KeyStore for new vaults
+    if let Ok(uid) = manager.get_cached_vaults()[vault_index].storage.get_uid() {
+        keystore.upsert_vault_key(&uid, vault_key, &name)
+            .map_err(|e| format!("Failed to save key to KeyStore: {}", e))?;
     }
 
     let source_type = match vault_type {
@@ -268,7 +282,7 @@ pub async fn create_vault(
         name,
         source_type: source_type.to_string(),
         is_unlocked: true,
-        can_auto_unlock: save_password.unwrap_or(true),
+        can_auto_unlock: true, // New vaults always have their key stored in KeyStore
     })
 }
 

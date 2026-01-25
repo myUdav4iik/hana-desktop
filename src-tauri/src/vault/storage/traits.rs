@@ -1,7 +1,8 @@
-use hana_vault::{Result, Vault};
+use hana_vault::{Result, SecretKey, Vault};
 
 pub trait VaultStorage {
-    fn fetch(&self, password: &str) -> Result<Vault>;
+    /// Fetch and decrypt a vault using the provided AES-256-GCM key
+    fn fetch(&self, key: &SecretKey) -> Result<Vault>;
     fn save(&self, vault: &Vault) -> Result<()>;
     fn delete(&self) -> Result<()>;
     fn get_name(&self) -> String;

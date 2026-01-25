@@ -68,9 +68,15 @@
     }
   }
 
-  const store = new LazyStore("store.json");
+  const store = new LazyStore("preferences.json");
 
   async function onFinishOnboarding() {
+    if (analyticsOptIn) {
+      await store.set("analyticsOptIn", true);
+    } else {
+      await store.set("analyticsOptIn", false);
+    }
+
     await store.set("initialized", true);
     goto("/app");
   }
@@ -211,7 +217,9 @@
       <div class="text-center space-y-4">
         <h1 class="text-3xl font-semibold text-primary">{steps[currentStep].title}</h1>
         <p class="text-muted-foreground">{steps[currentStep].description}</p>
-        <Checkbox bind:checked={analyticsOptIn} /> <span>I agree to share anonymous usage analytics with Hana</span>
+        <div class="flex items-center gap-2">
+          <Checkbox bind:checked={analyticsOptIn} id="analyticsOptIn" /> <label for="analyticsOptIn">I agree to share anonymous usage analytics with Hana</label>
+        </div>
         <Button onclick={nextStep}>Done</Button>
       </div>
     {/if}

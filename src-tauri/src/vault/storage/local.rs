@@ -1,4 +1,4 @@
-use hana_vault::{Result, Vault, VaultError};
+use hana_vault::{Result, SecretKey, Vault, VaultError};
 use super::VaultStorage;
 use serde::Deserialize;
 use serde_json::json;
@@ -17,9 +17,9 @@ impl FileStorage {
 }
 
 impl VaultStorage for FileStorage {
-    fn fetch(&self, password: &str) -> Result<Vault> {
+    fn fetch(&self, key: &SecretKey) -> Result<Vault> {
         let bytes = fs::read(&self.path).map_err(|e| hana_vault::VaultError::IoError(e))?;
-        Vault::load_from_bytes(&bytes, password)
+        Vault::load_from_bytes(&bytes, key.clone())
     }
 
     fn save(&self, vault: &Vault) -> Result<()> {
@@ -35,7 +35,7 @@ impl VaultStorage for FileStorage {
         Ok(())
     }
 
-    fn get_name(&self) -> String {
+fn get_name(&self) -> String {
         self.path
             .file_stem()
             .and_then(|name| name.to_str())
@@ -88,10 +88,10 @@ struct VaultObject {
 
 pub fn create_vault(
     app_handle: &tauri::AppHandle,
-    password: String,
+    key: SecretKey,
     path: PathBuf,
 ) -> Result<FileStorage> {
-    let vault = Vault::new(&password).map_err(|e| VaultError::NotFound(e.to_string()))?;
+    let vault = Vault::new(key).map_err(|e| VaultError::NotFound(e.to_string()))?;
 
     let storage = FileStorage::new(path.clone());
     storage.save(&vault)?;

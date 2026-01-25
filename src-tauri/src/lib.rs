@@ -35,6 +35,7 @@ mod agent;
 mod commands;
 mod keystore;
 mod oauth;
+mod security;
 mod ssh;
 mod utils;
 mod vault;
@@ -45,8 +46,11 @@ use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
 use commands::ssh_commands::SSHManagerState;
 use commands::vault_commands::KeyStoreManagerState;
+
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
+
+use security::UniversalEncryption;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 

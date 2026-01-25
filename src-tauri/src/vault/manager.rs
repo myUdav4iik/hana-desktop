@@ -1,9 +1,6 @@
-use hana_vault::{Result, Vault};
+use hana_vault::{SecretKey, Vault};
 use crate::vault::storage::VaultStorage;
-use tauri_plugin_store::StoreExt;
 use serde_json::Value;
-
-use crate::vault::storage::cloud;
 
 use super::storage::cloud::find_vaults as find_cloud_vaults;
 use super::storage::local::find_vaults as find_local_vaults;
@@ -61,13 +58,13 @@ impl VaultManager {
         self.selected_vault = None;
     }
 
-    pub fn unlock_vault(&mut self, index: usize, password: &str) -> std::result::Result<(), String> {
+    pub fn unlock_vault(&mut self, index: usize, key: &SecretKey) -> std::result::Result<(), String> {
         if index >= self.vaults.len() {
             return Err("Invalid vault ID".to_string());
         }
 
         let item = &self.vaults[index];
-        let vault = item.storage.fetch(password).map_err(|e| e.to_string())?;
+        let vault = item.storage.fetch(key).map_err(|e| e.to_string())?;
 
         self.current_vault = Some(vault);
         self.selected_vault = Some(index);
@@ -100,7 +97,7 @@ impl VaultManager {
         app_handle: tauri::AppHandle,
         name: String,
         vault_type: VaultType,
-        password: String,
+        key: SecretKey,
         config: Option<Value>,
     ) -> std::result::Result<(), String> {
         let storage: Box<dyn VaultStorage + Send> = match vault_type {
@@ -115,12 +112,12 @@ impl VaultManager {
                 
 
                 Box::new(
-                    super::storage::local::create_vault(&app_handle, password.clone(), path)
+                    super::storage::local::create_vault(&app_handle, key.clone(), path)
                         .map_err(|e| e.to_string())?,
                 )
             }
             VaultType::Cloud => Box::new(
-                super::storage::cloud::create_vault(&app_handle, name, password.clone())
+                super::storage::cloud::create_vault(&app_handle, name, key.clone())
                     .await
                     .map_err(|e| e.to_string())?,
             ),
@@ -132,7 +129,7 @@ impl VaultManager {
         });
 
         let new_index = self.vaults.len() - 1;
-        self.unlock_vault(new_index, &password)?;
+        self.unlock_vault(new_index, &key)?;
 
         Ok(())
     }

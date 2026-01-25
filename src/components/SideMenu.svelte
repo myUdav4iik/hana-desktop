@@ -31,7 +31,7 @@
   let panelWidth = $state(width);
 
   onMount(async () => {
-    let saved = await getPreference("sideMenu-width");
+    let saved = await getPreference("sideMenuWidth");
     if (typeof saved === "number") {
       width = saved;
       panelWidth = saved;
@@ -59,7 +59,7 @@
     function handleMouseUp() {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
-      setPreference("sideMenu-width", panelWidth);
+      setPreference("sideMenuWidth", panelWidth);
       isResizingState.set(false);
     }
 
@@ -76,7 +76,7 @@
   });
 </script>
 
-<div class={cn("absolute top-0 bottom-0 flex items-center z-50 group", activePanel ? "visible" : "invisible")} style="left: {panelWidth + (sideMenuPinnedState.value ? 2 : 6)}px;">
+<div class={cn("absolute top-0 bottom-0 flex items-center z-10 group", activePanel ? "visible" : "invisible")} style="left: {panelWidth + (sideMenuPinnedState.value ? 2 : 6)}px;">
   <div
     class="w-[5px] rounded-[5px] h-18 cursor-ew-resize group-hover:bg-muted-foreground/20 active:bg-muted-foreground/40 transition-colors"
     onmousedown={startResizing}

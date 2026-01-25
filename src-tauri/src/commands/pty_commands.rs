@@ -73,6 +73,11 @@ pub async fn create_local_pty(
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
 
     let mut cmd = CommandBuilder::new(&shell);
+
+    // Inherit environment variables
+    for (k, v) in std::env::vars() {
+        cmd.env(k, v);
+    }
     
     // Set environment for better shell experience
     #[cfg(not(target_os = "windows"))]
