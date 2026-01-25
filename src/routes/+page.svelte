@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { LazyStore } from '@tauri-apps/plugin-store';
+  import { LazyStore } from "@tauri-apps/plugin-store";
   import Logo from "../components/ui/Logo.svelte";
   import Button from "../components/ui/Button.svelte";
-  import { onMount } from "svelte";
   import { goto } from "$app/navigation";
 
-  const store = new LazyStore('store.json');
+  const store = new LazyStore("flags.json");
 
-  onMount(async () => {
-    const initialized = await store.get("initialized");
-    if (!initialized) {
-      goto("/onboarding");
-    } else {
-      goto("/app");
-    }
+  $effect(() => {
+    store.get("initialized").then((initialized) => {
+      if (!initialized) {
+        goto("/onboarding");
+      } else {
+        goto("/app");
+      }
+    });
   });
 </script>
 

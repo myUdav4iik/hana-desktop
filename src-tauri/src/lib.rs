@@ -130,7 +130,7 @@ fn open_default_window(app: &tauri::AppHandle) {
     }
 
     let store = app
-        .store("preferences.json")
+        .store("flags.json")
         .map_err(|e| hana_vault::VaultError::NotFound(e.to_string()));
 
     let width = store
@@ -202,7 +202,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Resized(size) => {
-                if let Ok(store) = window.app_handle().store("preferences.json") {
+                if let Ok(store) = window.app_handle().store("flags.json") {
                     store.set("windowSizeX", size.width);
                     store.set("windowSizeY", size.height);
                 }

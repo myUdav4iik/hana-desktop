@@ -164,6 +164,10 @@ body {
     font-family: 'Public Sans', 'PublicSans', 'system-ui', sans-serif;
 }
 
+body, html {
+    overscroll-behavior: none;
+}
+
 .xterm-helper-textarea {
     outline: none !important;
     -webkit-appearance: none;

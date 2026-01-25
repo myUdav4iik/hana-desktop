@@ -68,7 +68,7 @@
     }
   }
 
-  const store = new LazyStore("preferences.json");
+  const store = new LazyStore("flags.json");
 
   async function onFinishOnboarding() {
     if (analyticsOptIn) {

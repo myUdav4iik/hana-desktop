@@ -36,12 +36,12 @@ export async function setPreference(
   key: string,
   value: string | boolean | number
 ) {
-  const store = await load("preferences.json");
+  const store = await load("flags.json");
   await store.set(key, value);
   await store.save();
 }
 
 export async function getPreference(key: string) {
-  const store = await load("preferences.json");
+  const store = await load("flags.json");
   return await store.get(key);
 }
