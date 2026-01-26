@@ -40,7 +40,7 @@ impl VaultEncryptionKey {
     pub fn generate() -> Self {
         use rand::RngCore;
         let mut key = [0u8; VAULT_KEY_SIZE];
-        rand::rngs::OsRng.fill_bytes(&mut key);
+        rand::rng().fill_bytes(&mut key);
         Self(key)
     }
 }

@@ -147,7 +147,7 @@
     --tab-accent: #424242;
     --tab-accent-foreground: white;
     --ring: var(--secondary);
-    --border: oklch(1 0 0 / 0.2);
+    --border: oklch(1 0 0 / 0.25);
 }
 
 @layer base {

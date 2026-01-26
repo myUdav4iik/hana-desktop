@@ -4,8 +4,8 @@ use sha2::{Digest, Sha256};
 
 /// Generate a cryptographically secure random code verifier (43-128 characters)
 pub fn generate_code_verifier() -> String {
-    let random_bytes: Vec<u8> = rand::thread_rng()
-        .sample_iter(rand::distributions::Standard)
+    let random_bytes: Vec<u8> = rand::rng()
+        .sample_iter(rand::distr::StandardUniform)
         .take(32)
         .collect();
 
@@ -23,8 +23,8 @@ pub fn generate_code_challenge(verifier: &str) -> String {
 
 /// Generate random state for CSRF protection
 pub fn generate_state() -> String {
-    let random_bytes: Vec<u8> = rand::thread_rng()
-        .sample_iter(rand::distributions::Standard)
+    let random_bytes: Vec<u8> = rand::rng()
+        .sample_iter(rand::distr::StandardUniform)
         .take(16)
         .collect();
 

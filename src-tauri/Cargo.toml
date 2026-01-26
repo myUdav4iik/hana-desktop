@@ -28,20 +28,20 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 tauri-plugin-deep-link = "2"
-russh = "0.44"
-russh-keys = "0.44"
-portable-pty = "0.8"
-tokio = { version = "1.0", features = ["full"] }
-uuid = { version = "1.0", features = ["v4", "serde"] }
+russh = "0.57"
+russh-keys = "0.49"
+portable-pty = "0.9"
+tokio = { version = "1.49", features = ["full"] }
+uuid = { version = "1.20", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
 tauri-plugin-store = "2"
-open = "5.3.2"
+open = "5.3.3"
 sha2 = "0.10"
 base64 = "0.22"
-rand = "0.8"
+rand = "0.9"
 aes-gcm = "0.10"
-reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13", features = ["json"] }
 url = "2.5"
 hex = "0.4"
 hana-vault = "3"

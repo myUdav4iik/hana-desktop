@@ -121,9 +121,11 @@ impl KeyStoreManager {
         let plaintext = serde_json::to_vec(&self.keystore)
             .map_err(|e| KeyStoreError::SerializationError(e.to_string()))?;
 
+        dbg!("Saving keystore with {} bytes", plaintext.len());
+
         // Generate random nonce
         let mut nonce_bytes = [0u8; NONCE_SIZE];
-        OsRng.fill_bytes(&mut nonce_bytes);
+        rand::rng().fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::from_slice(&nonce_bytes);
 
         // Encrypt

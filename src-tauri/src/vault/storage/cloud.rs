@@ -236,10 +236,10 @@ pub async fn create_vault(
     let hash = hex::encode(hasher.finalize());
 
     let response = client
-        .post(&format!("{}/api/v1/vaults", base_uri))
+        .post(&format!("{}/api/v1/vaults?name={}&hash={}", base_uri, name, hash))
         .header(AUTHORIZATION, format!("Bearer {}", access_token))
         .header("Content-Type", "application/octet-stream")
-        .query(&[("name", &name), ("hash", &hash)])
+        // .query(&[("name", &name), ("hash", &hash)])
         .body(bytes)
         .send()
         .await
