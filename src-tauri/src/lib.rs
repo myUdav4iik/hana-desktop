@@ -52,8 +52,6 @@ use commands::notification_commands::{NotificationManager, NotificationState};
 use oauth::OAuthConfig;
 use ssh::manager::SSHManager;
 
-use security::UniversalEncryption;
-
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 
 #[cfg(mobile)]

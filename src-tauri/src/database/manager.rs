@@ -1,10 +1,9 @@
 use rusqlite::Connection;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use uuid::Uuid;
 use chrono::Utc;
 
-use crate::security::UniversalEncryption;
+use crate::keystore::{KeyStoreManager, VaultEncryptionKey, VAULT_KEY_SIZE};
 use super::schema::CREATE_TABLES;
 use super::encryption::{encrypt_column, decrypt_column, encrypt_column_opt, decrypt_column_opt};
 
@@ -46,11 +45,11 @@ pub struct CredentialRow {
 
 pub struct DatabaseManager {
     conn: Mutex<Connection>,
-    encryption: UniversalEncryption,
+    keystore: Mutex<KeyStoreManager>,
 }
 
 impl DatabaseManager {
-    /// Initialize the database. Creates the file and tables if they don't exist.
+    /// Initialize the database and KeyStore. Creates the file and tables if they don't exist.
     pub fn init(app_handle: &tauri::AppHandle) -> Result<Self, String> {
         let app_data_dir = app_handle
             .path()
@@ -71,22 +70,40 @@ impl DatabaseManager {
         conn.execute_batch(CREATE_TABLES)
             .map_err(|e| format!("Failed to create tables: {}", e))?;
 
-        let encryption = UniversalEncryption::new(app_handle);
+        // Initialize the centralized KeyStore for per-vault encryption keys
+        let keystore = KeyStoreManager::init(app_handle)
+            .map_err(|e| format!("Failed to initialize KeyStore: {}", e))?;
 
         Ok(Self {
             conn: Mutex::new(conn),
-            encryption,
+            keystore: Mutex::new(keystore),
         })
+    }
+
+    /// Get the encryption key for a specific vault from the KeyStore.
+    fn get_vault_key(&self, vault_id: &str) -> Result<[u8; VAULT_KEY_SIZE], String> {
+        let keystore = self.keystore.lock().map_err(|e| e.to_string())?;
+        keystore.get_vault_key(vault_id)
+            .ok_or_else(|| format!("No encryption key found for vault '{}'", vault_id))
     }
 
     // ==================== VAULT OPERATIONS ====================
 
     /// Create a new vault and return its row.
+    /// Generates a unique encryption key for the vault and stores it in the KeyStore.
     pub fn create_vault(&self, name: &str, source_type: &str) -> Result<VaultRow, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
 
+        // Generate and store a unique encryption key for this vault
+        let vault_key = VaultEncryptionKey::generate();
+        {
+            let mut keystore = self.keystore.lock().map_err(|e| e.to_string())?;
+            keystore.upsert_vault_key(&id, vault_key, name)
+                .map_err(|e| format!("Failed to store vault encryption key: {}", e))?;
+        }
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO vaults (id, name, source_type, created_at, modified_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             rusqlite::params![id, name, source_type, now, now],
@@ -147,16 +164,25 @@ impl DatabaseManager {
     }
 
     /// Delete a vault and all its hosts/credentials (cascading).
+    /// Also removes the vault's encryption key from the KeyStore.
     pub fn delete_vault(&self, vault_id: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM vaults WHERE id = ?1", rusqlite::params![vault_id])
             .map_err(|e| format!("Failed to delete vault: {}", e))?;
+        drop(conn);
+
+        // Remove the vault's encryption key from the KeyStore
+        let mut keystore = self.keystore.lock().map_err(|e| e.to_string())?;
+        if let Err(e) = keystore.remove_vault_key(vault_id) {
+            eprintln!("Warning: failed to remove vault key from KeyStore: {}", e);
+        }
+
         Ok(())
     }
 
     // ==================== HOST OPERATIONS ====================
 
-    /// Add a host to a vault. Hostname is encrypted before storage.
+    /// Add a host to a vault. Hostname and username are encrypted with the vault's key.
     pub fn add_host(
         &self,
         vault_id: &str,
@@ -166,12 +192,14 @@ impl DatabaseManager {
         username: Option<&str>,
         startup_command: Option<&str>,
     ) -> Result<HostRow, String> {
+        let vault_key = self.get_vault_key(vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
 
-        let encrypted_hostname = encrypt_column(&self.encryption, hostname)?;
-        let encrypted_username = encrypt_column_opt(&self.encryption, username)?;
+        let encrypted_hostname = encrypt_column(&vault_key, hostname)?;
+        let encrypted_username = encrypt_column_opt(&vault_key, username)?;
 
         conn.execute(
             "INSERT INTO hosts (id, vault_id, name, hostname, port, username, startup_command, created_at, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -189,8 +217,10 @@ impl DatabaseManager {
         })
     }
 
-    /// List all hosts in a vault. Decrypts sensitive columns.
+    /// List all hosts in a vault. Decrypts sensitive columns using the vault's key.
     pub fn list_hosts(&self, vault_id: &str) -> Result<Vec<HostRow>, String> {
+        let vault_key = self.get_vault_key(vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn.prepare(
             "SELECT id, vault_id, name, hostname, port, username, startup_command FROM hosts WHERE vault_id = ?1"
@@ -213,8 +243,8 @@ impl DatabaseManager {
             let (id, vault_id, name, enc_hostname, port, enc_username, startup_command) =
                 row.map_err(|e| format!("Failed to read host row: {}", e))?;
 
-            let hostname = decrypt_column(&self.encryption, &enc_hostname)?;
-            let username = decrypt_column_opt(&self.encryption, enc_username.as_deref())?;
+            let hostname = decrypt_column(&vault_key, &enc_hostname)?;
+            let username = decrypt_column_opt(&vault_key, enc_username.as_deref())?;
 
             hosts.push(HostRow {
                 id,
@@ -229,32 +259,39 @@ impl DatabaseManager {
         Ok(hosts)
     }
 
-    /// Get a single host by ID. Decrypts sensitive columns.
+    /// Get a single host by ID. Decrypts sensitive columns using the vault's key.
     pub fn get_host(&self, host_id: &str) -> Result<Option<HostRow>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut stmt = conn.prepare(
-            "SELECT id, vault_id, name, hostname, port, username, startup_command FROM hosts WHERE id = ?1"
-        ).map_err(|e| format!("Failed to prepare query: {}", e))?;
+        // Fetch raw (encrypted) data while holding the DB lock
+        let raw_data: Option<(String, String, String, String, u16, Option<String>, Option<String>)> = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let mut stmt = conn.prepare(
+                "SELECT id, vault_id, name, hostname, port, username, startup_command FROM hosts WHERE id = ?1"
+            ).map_err(|e| format!("Failed to prepare query: {}", e))?;
 
-        let mut rows = stmt.query_map(rusqlite::params![host_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, u16>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ))
-        }).map_err(|e| format!("Failed to query host: {}", e))?;
+            let mut rows = stmt.query_map(rusqlite::params![host_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, u16>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ))
+            }).map_err(|e| format!("Failed to query host: {}", e))?;
 
-        match rows.next() {
-            Some(row) => {
-                let (id, vault_id, name, enc_hostname, port, enc_username, startup_command) =
-                    row.map_err(|e| format!("Failed to read host row: {}", e))?;
+            match rows.next() {
+                Some(row) => Some(row.map_err(|e| format!("Failed to read host row: {}", e))?),
+                None => None,
+            }
+        };
 
-                let hostname = decrypt_column(&self.encryption, &enc_hostname)?;
-                let username = decrypt_column_opt(&self.encryption, enc_username.as_deref())?;
+        // Now decrypt outside the DB lock
+        match raw_data {
+            Some((id, vault_id, name, enc_hostname, port, enc_username, startup_command)) => {
+                let vault_key = self.get_vault_key(&vault_id)?;
+                let hostname = decrypt_column(&vault_key, &enc_hostname)?;
+                let username = decrypt_column_opt(&vault_key, enc_username.as_deref())?;
 
                 Ok(Some(HostRow {
                     id,
@@ -270,7 +307,7 @@ impl DatabaseManager {
         }
     }
 
-    /// Update a host. Re-encrypts sensitive columns.
+    /// Update a host. Re-encrypts sensitive columns with the vault's key.
     pub fn update_host(
         &self,
         host_id: &str,
@@ -280,11 +317,23 @@ impl DatabaseManager {
         username: Option<&str>,
         startup_command: Option<&str>,
     ) -> Result<HostRow, String> {
+        // First get vault_id to find the correct key
+        let vault_id: String = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.query_row(
+                "SELECT vault_id FROM hosts WHERE id = ?1",
+                rusqlite::params![host_id],
+                |row| row.get(0),
+            ).map_err(|e| format!("Host not found: {}", e))?
+        };
+
+        let vault_key = self.get_vault_key(&vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
 
-        let encrypted_hostname = encrypt_column(&self.encryption, hostname)?;
-        let encrypted_username = encrypt_column_opt(&self.encryption, username)?;
+        let encrypted_hostname = encrypt_column(&vault_key, hostname)?;
+        let encrypted_username = encrypt_column_opt(&vault_key, username)?;
 
         let affected = conn.execute(
             "UPDATE hosts SET name = ?1, hostname = ?2, port = ?3, username = ?4, startup_command = ?5, modified_at = ?6 WHERE id = ?7",
@@ -294,13 +343,6 @@ impl DatabaseManager {
         if affected == 0 {
             return Err("Host not found".to_string());
         }
-
-        // Get the vault_id for the return value
-        let vault_id: String = conn.query_row(
-            "SELECT vault_id FROM hosts WHERE id = ?1",
-            rusqlite::params![host_id],
-            |row| row.get(0),
-        ).map_err(|e| format!("Failed to get vault_id: {}", e))?;
 
         Ok(HostRow {
             id: host_id.to_string(),
@@ -323,7 +365,7 @@ impl DatabaseManager {
 
     // ==================== CREDENTIAL OPERATIONS ====================
 
-    /// Add a credential to a vault. Sensitive fields are encrypted before storage.
+    /// Add a credential to a vault. Sensitive fields are encrypted with the vault's key.
     pub fn add_credential(
         &self,
         vault_id: &str,
@@ -335,15 +377,17 @@ impl DatabaseManager {
         public_key: Option<&str>,
         passphrase: Option<&str>,
     ) -> Result<CredentialRow, String> {
+        let vault_key = self.get_vault_key(vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
 
-        let enc_username = encrypt_column_opt(&self.encryption, username)?;
-        let enc_password = encrypt_column_opt(&self.encryption, password)?;
-        let enc_private_key = encrypt_column_opt(&self.encryption, private_key)?;
-        let enc_public_key = encrypt_column_opt(&self.encryption, public_key)?;
-        let enc_passphrase = encrypt_column_opt(&self.encryption, passphrase)?;
+        let enc_username = encrypt_column_opt(&vault_key, username)?;
+        let enc_password = encrypt_column_opt(&vault_key, password)?;
+        let enc_private_key = encrypt_column_opt(&vault_key, private_key)?;
+        let enc_public_key = encrypt_column_opt(&vault_key, public_key)?;
+        let enc_passphrase = encrypt_column_opt(&vault_key, passphrase)?;
 
         conn.execute(
             "INSERT INTO credentials (id, vault_id, name, credential_type, username, password, private_key, public_key, passphrase, created_at, modified_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -363,9 +407,11 @@ impl DatabaseManager {
         })
     }
 
-    /// List all credentials in a vault. Decrypts sensitive columns.
+    /// List all credentials in a vault. Decrypts sensitive columns using the vault's key.
     /// Note: password and private_key are NOT returned in list view for security.
     pub fn list_credentials(&self, vault_id: &str) -> Result<Vec<CredentialRow>, String> {
+        let vault_key = self.get_vault_key(vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn.prepare(
             "SELECT id, vault_id, name, credential_type, username, passphrase FROM credentials WHERE vault_id = ?1"
@@ -387,7 +433,7 @@ impl DatabaseManager {
             let (id, vault_id, name, credential_type, enc_username, enc_passphrase) =
                 row.map_err(|e| format!("Failed to read credential row: {}", e))?;
 
-            let username = decrypt_column_opt(&self.encryption, enc_username.as_deref())?;
+            let username = decrypt_column_opt(&vault_key, enc_username.as_deref())?;
 
             credentials.push(CredentialRow {
                 id,
@@ -445,6 +491,18 @@ impl DatabaseManager {
 
     /// Get all credentials linked to a host (with is_default flag). Decrypts sensitive columns.
     pub fn get_host_credentials(&self, host_id: &str) -> Result<Vec<(CredentialRow, bool)>, String> {
+        // First get the vault_id for this host to find the correct key
+        let vault_id: String = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.query_row(
+                "SELECT vault_id FROM hosts WHERE id = ?1",
+                rusqlite::params![host_id],
+                |row| row.get(0),
+            ).map_err(|e| format!("Host not found: {}", e))?
+        };
+
+        let vault_key = self.get_vault_key(&vault_id)?;
+
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn.prepare(
             "SELECT c.id, c.vault_id, c.name, c.credential_type, c.username, c.passphrase, hc.is_default \
@@ -470,7 +528,7 @@ impl DatabaseManager {
             let (id, vault_id, name, credential_type, enc_username, enc_passphrase, is_default) =
                 row.map_err(|e| format!("Failed to read credential row: {}", e))?;
 
-            let username = decrypt_column_opt(&self.encryption, enc_username.as_deref())?;
+            let username = decrypt_column_opt(&vault_key, enc_username.as_deref())?;
 
             results.push((
                 CredentialRow {

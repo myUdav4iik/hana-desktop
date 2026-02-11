@@ -1,6 +1,3 @@
-use crate::database::DatabaseManager;
-use std::sync::Arc;
-
 #[derive(serde::Deserialize, Debug, Clone)]
 pub enum VaultType {
     Local,
