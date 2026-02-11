@@ -19,7 +19,6 @@
   import SideMenu from "../../components/SideMenu.svelte";
   import WorkspaceSelector from "../../components/VaultSelector.svelte";
   import CreateVaultDialog from "../../components/CreateVaultDialog.svelte";
-  import VaultUnlockDialog from "../../components/VaultUnlockDialog.svelte";
   import type { Tab } from "../../types/tab";
   import { closeTerminalSession, disconnectSSH } from "../../lib/ssh-service";
   import { getPreference, setPreference } from "../../lib/misc";
@@ -30,7 +29,7 @@
     sideMenuPinnedState,
     isResizingState,
   } from "../../states/misc.svelte";
-  import { vaultUnlockDialogState, vaultsState, activeVaultIdState } from "../../states/vaults.svelte";
+  import { vaultsState, activeVaultIdState } from "../../states/vaults.svelte";
   import { listVaults, getHosts, getCredentials } from "$lib/vaults";
   import { hostsState, credentialsState } from "../../states/vaults.svelte";
   import { tabsState } from "../../states/tabs.svelte";
@@ -389,13 +388,8 @@
     }
   }
 
-  function handleVaultUnlockSuccess() {
-    vaultUnlockDialogState.close();
+  function handleVaultRefresh() {
     refreshVaultData();
-  }
-
-  function handleVaultUnlockCancel() {
-    vaultUnlockDialogState.close();
   }
 </script>
 
@@ -492,11 +486,6 @@
 
 <!-- Global Dialogs -->
 <CreateVaultDialog />
-<VaultUnlockDialog 
-  vault={vaultUnlockDialogState.vault}
-  onSuccess={handleVaultUnlockSuccess}
-  onCancel={handleVaultUnlockCancel}
-/>
 
 <style>
   @keyframes contentIn {

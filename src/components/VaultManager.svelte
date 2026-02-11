@@ -2,8 +2,8 @@
   import { Database, Cloud, HardDrive, Plus, RefreshCw, Trash2, AlertCircle, Lock, Unlock } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
-  import { vaultsState, activeVaultIdState, vaultUnlockDialogState } from "../states/vaults.svelte";
-  import { listVaults, lockVault, type VaultMetadata } from "$lib/vaults";
+  import { vaultsState, activeVaultIdState } from "../states/vaults.svelte";
+  import { listVaults, lockVault, selectVault, type VaultMetadata } from "$lib/vaults";
   import { onMount } from "svelte";
 
   let isSyncing = $state(false);
@@ -54,7 +54,7 @@
     }
   }
 
-  async function handleSyncVault(vaultId: number) {
+  async function handleSyncVault(vaultId: string) {
     // TODO: Implement sync for cloud vaults
     console.log("Sync vault", vaultId);
   }
@@ -68,16 +68,18 @@
     }
   }
 
-  async function handleDeleteVault(vaultId: number) {
+  async function handleDeleteVault(vaultId: string) {
     // TODO: Implement vault deletion with confirmation
     console.log("Delete vault", vaultId);
   }
 
   async function handleSelectVault(vault: VaultMetadata) {
-    if (vault.isUnlocked) {
+    try {
+      await selectVault(vault.id);
       activeVaultIdState.set(vault.id);
-    } else {
-      vaultUnlockDialogState.open(vault);
+      await loadVaults();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
     }
   }
 

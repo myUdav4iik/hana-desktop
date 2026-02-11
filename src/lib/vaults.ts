@@ -3,11 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 // ============ TYPES ============
 
 export interface VaultMetadata {
-  id: number;
+  id: string;
   name: string;
   sourceType: 'local' | 'cloud' | 'syncServer';
   isUnlocked: boolean;
-  canAutoUnlock: boolean;
 }
 
 export interface Host {
@@ -56,20 +55,12 @@ export function listVaults(): Promise<VaultMetadata[]> {
   return invoke<VaultMetadata[]>('list_vaults');
 }
 
-export function selectVault(vaultId: number, password?: string, savePassword?: boolean): Promise<void> {
-  return invoke<void>('select_vault', { vaultId, password, savePassword });
+export function selectVault(vaultId: string): Promise<void> {
+  return invoke<void>('select_vault', { vaultId });
 }
 
-export function checkVaultPasswordExists(vaultId: number): Promise<boolean> {
-  return invoke<boolean>('check_vault_password_exists', { vaultId });
-}
-
-export function removeVaultFromKeystore(vaultId: number): Promise<boolean> {
-  return invoke<boolean>('remove_vault_from_keystore', { vaultId });
-}
-
-export function getSelectedVaultId(): Promise<number | null> {
-  return invoke<number | null>('get_selected_vault_id');
+export function getSelectedVaultId(): Promise<string | null> {
+  return invoke<string | null>('get_selected_vault_id');
 }
 
 export function lockVault(): Promise<void> {
@@ -78,12 +69,9 @@ export function lockVault(): Promise<void> {
 
 export function createVault(
   name: string, 
-  password: string, 
   vaultType: 'Local' | 'Cloud' | 'SyncServer', 
-  config?: Record<string, unknown>,
-  savePassword?: boolean
 ): Promise<VaultMetadata> {
-  return invoke<VaultMetadata>('create_vault', { name, password, vaultType, config, savePassword });
+  return invoke<VaultMetadata>('create_vault', { name, vaultType });
 }
 
 // ============ HOST FUNCTIONS ============

@@ -33,6 +33,7 @@ use tokio::sync::Mutex;
 
 mod agent;
 mod commands;
+mod database;
 mod keystore;
 mod oauth;
 mod security;
@@ -45,7 +46,7 @@ use commands::auth_commands::AuthState;
 use commands::pty_commands::{PtyManager, PtyManagerState};
 use commands::serial_commands::{SerialManager, SerialManagerState};
 use commands::ssh_commands::SSHManagerState;
-use commands::vault_commands::KeyStoreManagerState;
+use commands::vault_commands::DatabaseManagerState;
 use commands::notification_commands::{NotificationManager, NotificationState};
 
 use oauth::OAuthConfig;
@@ -131,7 +132,7 @@ fn open_default_window(app: &tauri::AppHandle) {
 
     let store = app
         .store("flags.json")
-        .map_err(|e| hana_vault::VaultError::NotFound(e.to_string()));
+        .map_err(|e| e.to_string());
 
     let width = store
         .as_ref()
@@ -256,14 +257,14 @@ pub fn run() {
             let ssh_manager_state = Arc::new(Mutex::new(ssh_manager)) as SSHManagerState;
             app.manage(ssh_manager_state.clone());
 
+            // Initialize the database
+            let db_manager = database::DatabaseManager::init(app.handle())
+                .expect("Failed to initialize database");
+            app.manage(Arc::new(db_manager) as DatabaseManagerState);
+
             // Create a Vault manager and manage its state
             let vault_manager = vault::manager::VaultManager::new();
             app.manage(Arc::new(Mutex::new(vault_manager)) as VaultManagerState);
-
-            // Initialize KeyStore manager
-            let keystore_manager = keystore::KeyStoreManager::init(app.handle())
-                .expect("Failed to initialize KeyStore");
-            app.manage(Arc::new(Mutex::new(keystore_manager)) as KeyStoreManagerState);
 
             // Create PTY manager for local terminals
             let pty_manager = Arc::new(Mutex::new(PtyManager::new())) as PtyManagerState;
@@ -338,8 +339,6 @@ pub fn run() {
             commands::agent_commands::stop_agent_session,
             commands::agent_commands::feed_agent_terminal_output,
             commands::agent_commands::submit_agent_user_input,
-            commands::vault_commands::check_vault_password_exists,
-            commands::vault_commands::remove_vault_from_keystore,
             commands::vault_commands::get_selected_vault_id,
             commands::vault_commands::lock_vault,
             commands::vault_commands::get_hosts,

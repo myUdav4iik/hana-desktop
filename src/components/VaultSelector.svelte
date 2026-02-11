@@ -8,11 +8,10 @@
     Check,
     Lock,
     Unlock,
-    KeyRound,
   } from "@lucide/svelte";
   import type { VaultMetadata } from "$lib/vaults";
   import { listVaults, selectVault, getHosts, getCredentials } from "$lib/vaults";
-  import { activeVaultIdState, vaultsState, vaultUnlockDialogState, hostsState, credentialsState, vaultInitializingState } from "../states/vaults.svelte";
+  import { activeVaultIdState, vaultsState, hostsState, credentialsState, vaultInitializingState } from "../states/vaults.svelte";
   import { createVaultDialogState } from "../states/misc.svelte";
   import { setPreference, getPreference } from "$lib/misc";
   import { onMount } from "svelte";
@@ -57,7 +56,7 @@
         await loadVaultData();
       } else if (vaults.length > 0) {
         // Try to restore the last selected vault
-        const lastVaultId = await getPreference("lastSelectedVaultId") as number | undefined;
+        const lastVaultId = await getPreference("lastSelectedVaultId") as string | undefined;
         if (lastVaultId !== undefined) {
           const lastVault = vaults.find(v => v.id === lastVaultId);
           if (lastVault) {
@@ -132,32 +131,22 @@
     credentialsState.setLoading(true);
 
     // Check if vault can auto-unlock from KeyStore
-    if (vault.canAutoUnlock) {
-      try {
-        // Try automatic unlock with KeyStore
-        await selectVault(vault.id);
-        activeVaultIdState.set(vault.id);
-        
-        // Save as last selected vault
-        await setPreference("lastSelectedVaultId", vault.id);
-        
-        // Refresh vault list to update unlock status
-        const vaults = await listVaults();
-        vaultsState.set(vaults);
-        
-        await loadVaultData();
-      } catch (err) {
-        // KeyStore password didn't work, ask user
-        console.error("Auto-unlock failed:", err);
-        hostsState.setLoading(false);
-        credentialsState.setLoading(false);
-        vaultUnlockDialogState.open(vault);
-      }
-    } else {
-      // No key in KeyStore, prompt for password
+    try {
+      await selectVault(vault.id);
+      activeVaultIdState.set(vault.id);
+      
+      // Save as last selected vault
+      await setPreference("lastSelectedVaultId", vault.id);
+      
+      // Refresh vault list to update unlock status
+      const vaults = await listVaults();
+      vaultsState.set(vaults);
+      
+      await loadVaultData();
+    } catch (err) {
+      console.error("Vault selection failed:", err);
       hostsState.setLoading(false);
       credentialsState.setLoading(false);
-      vaultUnlockDialogState.open(vault);
     }
     
     isSwitchingVault = false;
@@ -198,10 +187,8 @@
   >
     {#if getActiveVault()?.isUnlocked}
       <Unlock size={10} class="shrink-0 text-green-400" />
-    {:else if getActiveVault()?.canAutoUnlock}
-      <Lock size={10} class="shrink-0 text-muted-foreground" />
     {:else if getActiveVault()}
-      <KeyRound size={10} class="shrink-0 text-yellow-400" />
+      <Lock size={10} class="shrink-0 text-muted-foreground" />
     {:else}
       <div
         class="w-1.5 h-1.5 rounded-full shrink-0 bg-muted-foreground"
@@ -250,10 +237,8 @@
                 {vault.name}
                 {#if vault.isUnlocked}
                   <Unlock size={12} class="text-green-400" />
-                {:else if vault.canAutoUnlock}
-                  <Lock size={12} class="text-muted-foreground" />
                 {:else}
-                  <KeyRound size={12} class="text-yellow-400" title="Manual unlock required" />
+                  <Lock size={12} class="text-muted-foreground" />
                 {/if}
               </div>
               <div class="text-[10px] text-white/40 truncate capitalize">
@@ -265,9 +250,6 @@
                   Sync Server Vault
                 {:else}
                   Unknown Location
-                {/if}
-                {#if !vault.canAutoUnlock && !vault.isUnlocked}
-                  <span class="text-yellow-400/70"> · Requires password</span>
                 {/if}
               </div>
             </div>
