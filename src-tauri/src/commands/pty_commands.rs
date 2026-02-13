@@ -74,27 +74,50 @@ pub async fn create_local_pty(
 
     let mut cmd = CommandBuilder::new(&shell);
 
-    // Inherit environment variables
-    for (k, v) in std::env::vars() {
-        cmd.env(k, v);
-    }
-    
-    // Set environment for better shell experience
+    // Resolve the user's full login environment.
+    // When launched from a desktop entry (Finder, GNOME, etc.), the process
+    // environment has a minimal PATH (e.g. /usr/bin:/bin). We run a login
+    // shell to capture the user's real PATH from their profile files.
+    #[cfg(not(target_os = "windows"))]
+    let login_env = resolve_login_environment(&shell);
+
     #[cfg(not(target_os = "windows"))]
     {
+        // Start with the resolved login environment if available,
+        // otherwise fall back to the process environment
+        if let Some(ref env_map) = login_env {
+            for (k, v) in env_map {
+                cmd.env(k, v);
+            }
+        } else {
+            for (k, v) in std::env::vars() {
+                cmd.env(k, v);
+            }
+        }
+
         cmd.env("TERM", "xterm-256color");
+        // Prevent the shell from sending queries before the terminal emulator
+        // is fully attached. The frontend will send a resize after connecting.
+        cmd.env("LC_ALL", std::env::var("LC_ALL").unwrap_or_else(|_|
+            std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".to_string())
+        ));
+
+        // Launch as a login shell so that profile files (PATH, aliases, etc.)
+        // are sourced even if the resolved env missed something
+        cmd.args(&["-l"]);
     }
 
-    // On Windows PowerShell, add additional Linux command aliases
     #[cfg(target_os = "windows")]
     {
-        // PowerShell already has these aliases built-in:
-        // ls -> Get-ChildItem, cat -> Get-Content, cd -> Set-Location
-        // pwd -> Get-Location, cp -> Copy-Item, mv -> Move-Item
-        // rm -> Remove-Item, clear -> Clear-Host, echo -> Write-Output
-        // ps -> Get-Process, kill -> Stop-Process
-        
-        // Start with clean screen, suppress all startup noise
+        // Inherit the process environment on Windows
+        for (k, v) in std::env::vars() {
+            cmd.env(k, v);
+        }
+    }
+
+    // On Windows PowerShell, suppress startup noise
+    #[cfg(target_os = "windows")]
+    {
         cmd.args(&[
             "-NoLogo",
             "-NoProfile",
@@ -221,6 +244,57 @@ pub async fn resize_pty(
         .map_err(|e| format!("Failed to resize PTY: {}", e))?;
 
     Ok(())
+}
+
+/// Resolve the user's login shell environment by spawning a login shell
+/// and capturing its environment variables. This ensures we get the full
+/// PATH and other vars set by .profile, .bashrc, .zshrc, config.fish, etc.
+#[cfg(not(target_os = "windows"))]
+fn resolve_login_environment(shell: &str) -> Option<HashMap<String, String>> {
+    use std::process::Command;
+
+    // Determine the right command to print env from a login shell
+    let shell_basename = std::path::Path::new(shell)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("bash");
+
+    let output = match shell_basename {
+        "fish" => {
+            // Fish uses a different syntax
+            Command::new(shell)
+                .args(&["--login", "-c", "env"])
+                .output()
+        }
+        _ => {
+            // POSIX-compatible shells (bash, zsh, sh, etc.)
+            Command::new(shell)
+                .args(&["-l", "-c", "env"])
+                .output()
+        }
+    };
+
+    match output {
+        Ok(out) if out.status.success() => {
+            let env_str = String::from_utf8_lossy(&out.stdout);
+            let mut env_map = HashMap::new();
+            for line in env_str.lines() {
+                if let Some((key, value)) = line.split_once('=') {
+                    // Skip variables that shouldn't be inherited
+                    if key == "_" || key == "SHLVL" || key == "PWD" {
+                        continue;
+                    }
+                    env_map.insert(key.to_string(), value.to_string());
+                }
+            }
+            if env_map.contains_key("PATH") {
+                Some(env_map)
+            } else {
+                None // Something went wrong, fall back
+            }
+        }
+        _ => None, // Failed to resolve, fall back to process env
+    }
 }
 
 /// Close a PTY session

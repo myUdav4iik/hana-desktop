@@ -276,38 +276,60 @@ export async function initializeLocalTerminal(
   autocomplete?: TerminalAutocomplete;
 }> {
   await new Promise((resolve) => setTimeout(resolve, 50));
-  
-  // Create PTY first to get the ID
-  const ptyId = await invoke<string>("create_local_pty", {
-    cols: 80,
-    rows: 24,
-  });
 
-  const { terminal, fitAddon, autocomplete } = createTerminalInstance(element, ptyId, true);
-  
-  // Resize PTY to match terminal
-  await invoke("resize_pty", { ptyId, cols: terminal.cols, rows: terminal.rows });
-  
-  // Listen to PTY output events
+  // IMPORTANT: Set up xterm.js and listeners BEFORE creating the PTY.
+  // Shells like fish send terminal capability queries (DA1) immediately on
+  // startup. If the listener isn't ready, xterm.js never sees the query,
+  // never responds, and the shell times out with compatibility warnings.
+
+  // We need a ptyId to filter events, but we set up the listener with a
+  // deferred reference so it's ready before the shell starts.
+  let resolvedPtyId: string | null = null;
+  const pendingData: Uint8Array[] = [];
+
+  // Pre-create xterm with a placeholder ID; we'll associate it after PTY creation
+  const placeholderId = `pending-${Date.now()}`;
+  const { terminal, fitAddon, autocomplete } = createTerminalInstance(element, placeholderId, true);
+
+  // Set up PTY output listener BEFORE spawning the shell
   const unlisten = await listen<{ ptyId: string; data: number[] }>(
     "pty-output",
     (event) => {
-      if (event.payload.ptyId === ptyId && terminal) {
+      if (resolvedPtyId && event.payload.ptyId === resolvedPtyId && terminal) {
         const data = new Uint8Array(event.payload.data);
         terminal.write(data);
-        
+
         // Feed output to AI agent for tool use
         const textOutput = new TextDecoder().decode(data);
         invoke("feed_agent_terminal_output", {
-          terminalId: ptyId,
+          terminalId: resolvedPtyId,
           output: textOutput,
         }).catch(() => {
           // Silently ignore errors - agent might not be active
         });
+      } else if (!resolvedPtyId) {
+        // Buffer data received before we know the ptyId
+        pendingData.push(new Uint8Array(event.payload.data));
       }
     }
   );
-  
+
+  // NOW create the PTY — xterm.js and the listener are ready
+  const ptyId = await invoke<string>("create_local_pty", {
+    cols: terminal.cols || 80,
+    rows: terminal.rows || 24,
+  });
+  resolvedPtyId = ptyId;
+
+  // Flush any data that arrived between listener setup and ptyId resolution
+  for (const data of pendingData) {
+    terminal.write(data);
+  }
+  pendingData.length = 0;
+
+  // Resize PTY to match actual terminal dimensions
+  await invoke("resize_pty", { ptyId, cols: terminal.cols, rows: terminal.rows });
+
   // Handle terminal input (user typing)
   terminal.onData(async (data) => {
     try {
