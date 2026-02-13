@@ -16,8 +16,8 @@ export const vaultsState = $state({
 });
 
 export const activeVaultIdState = $state({
-  value: null as number | null,
-  set(vaultId: number | null) {
+  value: null as string | null,
+  set(vaultId: string | null) {
     this.value = vaultId;
   },
 });

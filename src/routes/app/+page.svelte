@@ -6,7 +6,7 @@
   import { Server, Plus, Lock, RefreshCw, Loader2, Terminal, Usb } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import { createVaultDialogState } from "../../states/misc.svelte";
-  import { hostsState, vaultsState, activeVaultIdState, vaultUnlockDialogState, vaultInitializingState } from "../../states/vaults.svelte";
+  import { hostsState, vaultsState, activeVaultIdState, vaultInitializingState } from "../../states/vaults.svelte";
   import type { Host } from "$lib/vaults";
   import AddHostDialog from "../../components/hosts/AddHostDialog.svelte";
 
@@ -81,13 +81,6 @@
       port: host.port,
       awaitingPassword: true,
     });
-  }
-
-  function handleUnlockVault() {
-    const vault = getActiveVault();
-    if (vault) {
-      vaultUnlockDialogState.open(vault);
-    }
   }
 
   // Fun loading messages
@@ -169,21 +162,13 @@
       </Button>
     </div>
   {:else if !isVaultUnlocked()}
-    <!-- Vault locked -->
+    <!-- Vault not selected -->
     <div class="flex flex-col items-center justify-center h-64 text-center">
-      <Lock size={48} class="text-yellow-400 mb-4" />
-      <h3 class="text-lg font-medium text-foreground mb-2">Vault Locked</h3>
+      <Lock size={48} class="text-muted-foreground mb-4" />
+      <h3 class="text-lg font-medium text-foreground mb-2">No Vault Selected</h3>
       <p class="text-sm text-muted-foreground mb-4 max-w-sm">
-        Unlock your vault to access your SSH hosts
+        Select a vault from the dropdown to access your SSH hosts
       </p>
-      <Button
-        variant="primary"
-        onclick={handleUnlockVault}
-        class="flex items-center gap-2"
-      >
-        <Lock size={16} />
-        Unlock Vault
-      </Button>
     </div>
   {:else if hostsState.error}
     <!-- Error -->

@@ -1,24 +1,21 @@
-use crate::{keystore::{KeyStoreManager, VaultEncryptionKey, VAULT_KEY_SIZE}, vault::{VaultManager, VaultType}};
+use crate::vault::{VaultManager, VaultType};
+use crate::database::DatabaseManager;
 use std::sync::Arc;
-use hana_vault::{Host, Credential, CredentialType, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
-use uuid::Uuid;
 
 pub type VaultManagerState = Arc<tauri::async_runtime::Mutex<VaultManager>>;
-pub type KeyStoreManagerState = Arc<tauri::async_runtime::Mutex<KeyStoreManager>>;
+pub type DatabaseManagerState = Arc<DatabaseManager>;
 
 #[derive(Serialize)]
 pub struct VaultInfo {
-    pub id: usize,
+    pub id: String,
     pub name: String,
     #[serde(rename = "sourceType")]
     pub source_type: String,
     #[serde(rename = "isUnlocked")]
     pub is_unlocked: bool,
-    #[serde(rename = "canAutoUnlock")]
-    pub can_auto_unlock: bool,
 }
 
 #[derive(Serialize)]
@@ -67,167 +64,49 @@ pub struct CreateCredentialInput {
     pub passphrase: Option<String>,
 }
 
-fn credential_type_to_string(cred_type: &CredentialType) -> String {
-    match cred_type {
-        CredentialType::UsernamePassword => "password".to_string(),
-        CredentialType::Rsa => "rsa".to_string(),
-        CredentialType::OpenSsh => "openssh".to_string(),
-        CredentialType::Ed25519 => "ed25519".to_string(),
-        CredentialType::Ecdsa => "ecdsa".to_string(),
-        CredentialType::Certificate => "certificate".to_string(),
-        CredentialType::Custom => "custom".to_string(),
-    }
-}
-
-fn string_to_credential_type(s: &str) -> CredentialType {
-    match s.to_lowercase().as_str() {
-        "password" | "usernamepassword" => CredentialType::UsernamePassword,
-        "rsa" => CredentialType::Rsa,
-        "openssh" => CredentialType::OpenSsh,
-        "ed25519" => CredentialType::Ed25519,
-        "ecdsa" => CredentialType::Ecdsa,
-        "certificate" => CredentialType::Certificate,
-        _ => CredentialType::Custom,
-    }
-}
-
 #[tauri::command]
 pub async fn list_vaults(
-    app_handle: tauri::AppHandle, 
     vault_manager: State<'_, VaultManagerState>,
-    keystore_manager: State<'_, KeyStoreManagerState>,
+    db: State<'_, DatabaseManagerState>,
 ) -> Result<Vec<VaultInfo>, String> {
-    let mut manager = vault_manager.inner().lock().await;
-    let keystore = keystore_manager.inner().lock().await;
-    
-    // First get vaults (mutable borrow)
-    let _ = manager.get_vaults(app_handle).await;
-    
-    // Now work with cached vaults (immutable operations)
-    let selected = manager.get_selected_vault_index();
-    let has_current = manager.get_current_vault().is_some();
-    let cached_vaults = manager.get_cached_vaults();
-
-    let vaults_frontend: Vec<VaultInfo> = cached_vaults.iter().enumerate().map(|(index, vault_item)| {
-        let source_type = match vault_item.vault_type {
-            VaultType::Local => "local",
-            VaultType::Cloud => "cloud",
-        };
-        
-        // Check if we have a key for this vault in the keystore
-        let can_auto_unlock = vault_item.storage.get_uid()
-            .map(|uid| keystore.has_vault_key(&uid))
-            .unwrap_or(false);
-        
-        VaultInfo {
-            id: index,
-            name: vault_item.storage.get_name(),
-            source_type: source_type.to_string(),
-            is_unlocked: selected == Some(index) && has_current,
-            can_auto_unlock,
-        }
-    }).collect();
-
-    Ok(vaults_frontend)
-}
-
-/// Check if a vault key exists in the KeyStore
-#[tauri::command]
-pub async fn check_vault_password_exists(
-    vault_manager: State<'_, VaultManagerState>,
-    keystore_manager: State<'_, KeyStoreManagerState>,
-    vault_id: usize,
-) -> Result<bool, String> {
     let manager = vault_manager.inner().lock().await;
-    let keystore = keystore_manager.inner().lock().await;
-    
-    if vault_id >= manager.get_cached_vaults().len() {
-        return Err("Invalid vault ID".to_string());
-    }
+    let selected_id = manager.get_selected_vault_id().map(|s| s.to_string());
 
-    let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
-    Ok(keystore.has_vault_key(&uid))
+    let vaults = db.list_vaults()?;
+
+    Ok(vaults.into_iter().map(|v| {
+        let is_unlocked = selected_id.as_deref() == Some(&v.id);
+        VaultInfo {
+            id: v.id,
+            name: v.name,
+            source_type: v.source_type,
+            is_unlocked,
+        }
+    }).collect())
 }
 
-/// Select and unlock a vault - tries KeyStore first, then uses provided key
-/// 
-/// The `key` parameter should be a base64-encoded 32-byte AES-256-GCM key.
-/// If not provided, attempts to retrieve the key from the KeyStore.
 #[tauri::command]
 pub async fn select_vault(
     vault_manager: State<'_, VaultManagerState>,
-    keystore_manager: State<'_, KeyStoreManagerState>,
-    vault_id: usize,
-    key: Option<String>,
-    save_key: Option<bool>,
+    db: State<'_, DatabaseManagerState>,
+    vault_id: String,
 ) -> Result<(), String> {
+    // Verify the vault exists
+    db.get_vault(&vault_id)?
+        .ok_or_else(|| "Vault not found".to_string())?;
+
     let mut manager = vault_manager.inner().lock().await;
-    let mut keystore = keystore_manager.inner().lock().await;
-
-    if vault_id >= manager.get_cached_vaults().len() {
-        return Err("Invalid vault ID".to_string());
-    }
-
-    let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
-    let vault_name = manager.get_cached_vaults()[vault_id].storage.get_name();
-
-    // Get key bytes - either from provided base64 string or from KeyStore
-    let key_bytes: [u8; VAULT_KEY_SIZE] = if let Some(key_base64) = key.clone() {
-        // Decode base64 key from frontend
-        let key_obj = VaultEncryptionKey::from_base64(&key_base64)
-            .map_err(|e| format!("Invalid key format: {}", e))?;
-        *key_obj.as_bytes()
-    } else {
-        // Try to get from KeyStore
-        keystore.get_vault_key(&uid).ok_or("Key required - vault not in KeyStore".to_string())?
-    };
-
-    // Convert to SecretKey for hana_vault
-    let secret_key = SecretKey::from_bytes(&key_bytes);
-
-    match manager.unlock_vault(vault_id, &secret_key) {
-        Ok(_) => {
-            // Save key to KeyStore if requested (default is true for new vaults)
-            if save_key.unwrap_or(true) && key.is_some() {
-                keystore.upsert_vault_key_bytes(&uid, key_bytes, &vault_name)
-                    .map_err(|e| format!("Failed to save key to KeyStore: {}", e))?;
-            }
-            
-            // Mark as used
-            let _ = keystore.mark_vault_used(&uid);
-            
-            Ok(())
-        },
-        Err(e) => Err(e),
-    }
+    manager.set_selected_vault(vault_id);
+    Ok(())
 }
 
-/// Remove a vault key from the KeyStore (for manual unlock requirement)
-#[tauri::command]
-pub async fn remove_vault_from_keystore(
-    vault_manager: State<'_, VaultManagerState>,
-    keystore_manager: State<'_, KeyStoreManagerState>,
-    vault_id: usize,
-) -> Result<bool, String> {
-    let manager = vault_manager.inner().lock().await;
-    let mut keystore = keystore_manager.inner().lock().await;
-    
-    if vault_id >= manager.get_cached_vaults().len() {
-        return Err("Invalid vault ID".to_string());
-    }
-
-    let uid = manager.get_cached_vaults()[vault_id].storage.get_uid().map_err(|e| e.to_string())?;
-    keystore.remove_vault_key(&uid)
-        .map_err(|e| format!("Failed to remove vault key from KeyStore: {}", e))
-}
-
-/// Get the currently selected vault index
+/// Get the currently selected vault ID
 #[tauri::command]
 pub async fn get_selected_vault_id(
     vault_manager: State<'_, VaultManagerState>,
-) -> Result<Option<usize>, String> {
+) -> Result<Option<String>, String> {
     let manager = vault_manager.inner().lock().await;
-    Ok(manager.get_selected_vault_index())
+    Ok(manager.get_selected_vault_id().map(|s| s.to_string()))
 }
 
 /// Lock the current vault (clear it from memory)
@@ -240,120 +119,92 @@ pub async fn lock_vault(
     Ok(())
 }
 
-/// Create a new vault with a randomly generated AES-256-GCM key
-/// 
-/// Returns the vault info. The generated key is automatically stored in the KeyStore.
+/// Create a new vault
 #[tauri::command]
 pub async fn create_vault(
-    app_handle: tauri::AppHandle,
     vault_manager: State<'_, VaultManagerState>,
-    keystore_manager: State<'_, KeyStoreManagerState>,
+    db: State<'_, DatabaseManagerState>,
     name: String,
     vault_type: VaultType,
-    config: Option<Value>,
 ) -> Result<VaultInfo, String> {
-    let mut manager = vault_manager.inner().lock().await;
-    let mut keystore = keystore_manager.inner().lock().await;
-    
-    // Generate a new random encryption key for this vault
-    let vault_key = VaultEncryptionKey::generate();
-    let key_bytes = *vault_key.as_bytes();
-    let secret_key = SecretKey::from_bytes(&key_bytes);
-    
-    manager
-        .create_vault(app_handle.clone(), name.clone(), vault_type.clone(), secret_key, config)
-        .await?;
-
-    let vault_index = manager.get_cached_vaults().len() - 1;
-    
-    // Always save key to KeyStore for new vaults
-    if let Ok(uid) = manager.get_cached_vaults()[vault_index].storage.get_uid() {
-        keystore.upsert_vault_key(&uid, vault_key, &name)
-            .map_err(|e| format!("Failed to save key to KeyStore: {}", e))?;
-    }
-
     let source_type = match vault_type {
         VaultType::Local => "local",
         VaultType::Cloud => "cloud",
     };
 
+    let vault_row = db.create_vault(&name, source_type)?;
+
+    let mut manager = vault_manager.inner().lock().await;
+    manager.set_selected_vault(vault_row.id.clone());
+
     Ok(VaultInfo {
-        id: vault_index,
-        name,
-        source_type: source_type.to_string(),
+        id: vault_row.id,
+        name: vault_row.name,
+        source_type: vault_row.source_type,
         is_unlocked: true,
-        can_auto_unlock: true, // New vaults always have their key stored in KeyStore
     })
 }
 
 // ============ HOST COMMANDS ============
 
 #[tauri::command]
-pub async fn get_hosts(vault_manager: State<'_, VaultManagerState>) -> Result<Vec<HostInfo>, String> {
+pub async fn get_hosts(
+    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
+) -> Result<Vec<HostInfo>, String> {
     let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let hosts = vault.list_hosts().map_err(|e| e.to_string())?;
-    
-    Ok(hosts.into_iter().map(|host| {
-        HostInfo {
-            id: host.id.to_string(),
-            name: host.name.clone(),
-            hostname: host.hostname.clone(),
-            port: host.port,
-            username: host.username.clone(),
-            startup_command: host.startup_command.clone(),
-        }
+    let vault_id = manager.get_selected_vault_id().ok_or("No vault selected")?;
+
+    let hosts = db.list_hosts(vault_id)?;
+
+    Ok(hosts.into_iter().map(|h| HostInfo {
+        id: h.id,
+        name: h.name,
+        hostname: h.hostname,
+        port: h.port,
+        username: h.username,
+        startup_command: h.startup_command,
     }).collect())
 }
 
 #[tauri::command]
 pub async fn get_host(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
 ) -> Result<HostInfo, String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    let host = vault.get_host(uuid).map_err(|e| e.to_string())?.ok_or("Host not found".to_string())?;
-    
+    let host = db.get_host(&host_id)?
+        .ok_or("Host not found")?;
+
     Ok(HostInfo {
-        id: host.id.to_string(),
-        name: host.name.clone(),
-        hostname: host.hostname.clone(),
+        id: host.id,
+        name: host.name,
+        hostname: host.hostname,
         port: host.port,
-        username: host.username.clone(),
-        startup_command: host.startup_command.clone(),
+        username: host.username,
+        startup_command: host.startup_command,
     })
 }
 
 #[tauri::command]
 pub async fn add_host(
     vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     input: CreateHostInput,
 ) -> Result<HostInfo, String> {
     let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let mut host = Host::new(input.name.clone(), input.hostname.clone(), input.port);
-    
-    if let Some(username) = input.username.clone() {
-        host = host.with_username(username);
-    }
-    if let Some(cmd) = input.startup_command.clone() {
-        host = host.with_startup_command(cmd);
-    }
-    
-    vault.add_host(&host).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
+    let vault_id = manager.get_selected_vault_id().ok_or("No vault selected")?;
+
+    let host = db.add_host(
+        vault_id,
+        &input.name,
+        &input.hostname,
+        input.port,
+        input.username.as_deref(),
+        input.startup_command.as_deref(),
+    )?;
+
     Ok(HostInfo {
-        id: host.id.to_string(),
+        id: host.id,
         name: host.name,
         hostname: host.hostname,
         port: host.port,
@@ -364,31 +215,21 @@ pub async fn add_host(
 
 #[tauri::command]
 pub async fn update_host(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
     input: CreateHostInput,
 ) -> Result<HostInfo, String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    let mut host = vault.get_host(uuid).map_err(|e| e.to_string())?.ok_or("Host not found".to_string())?;
-    
-    host.name = input.name;
-    host.hostname = input.hostname;
-    host.port = input.port;
-    host.username = input.username;
-    host.startup_command = input.startup_command;
-    
-    vault.update_host(&host).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
+    let host = db.update_host(
+        &host_id,
+        &input.name,
+        &input.hostname,
+        input.port,
+        input.username.as_deref(),
+        input.startup_command.as_deref(),
+    )?;
+
     Ok(HostInfo {
-        id: host.id.to_string(),
+        id: host.id,
         name: host.name,
         hostname: host.hostname,
         port: host.port,
@@ -399,172 +240,105 @@ pub async fn update_host(
 
 #[tauri::command]
 pub async fn delete_host(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
 ) -> Result<(), String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    vault.delete_host(uuid).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
-    Ok(())
+    db.delete_host(&host_id)
 }
 
 // ============ CREDENTIAL COMMANDS ============
 
 #[tauri::command]
-pub async fn get_credentials(vault_manager: State<'_, VaultManagerState>) -> Result<Vec<CredentialInfo>, String> {
+pub async fn get_credentials(
+    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
+) -> Result<Vec<CredentialInfo>, String> {
     let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let credentials = vault.list_credentials().map_err(|e| e.to_string())?;
-    
-    Ok(credentials.into_iter().map(|cred| {
-        CredentialInfo {
-            id: cred.id.to_string(),
-            name: cred.name.clone(),
-            credential_type: credential_type_to_string(&cred.credential_type),
-            has_passphrase: cred.passphrase.is_some(),
-            username: cred.username.clone(),
-        }
+    let vault_id = manager.get_selected_vault_id().ok_or("No vault selected")?;
+
+    let credentials = db.list_credentials(vault_id)?;
+
+    Ok(credentials.into_iter().map(|c| CredentialInfo {
+        id: c.id,
+        name: c.name,
+        credential_type: c.credential_type,
+        has_passphrase: c.passphrase.is_some(),
+        username: c.username,
     }).collect())
 }
 
 #[tauri::command]
 pub async fn add_credential(
     vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     input: CreateCredentialInput,
 ) -> Result<CredentialInfo, String> {
     let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let cred_type = string_to_credential_type(&input.credential_type);
-    
-    let credential = match cred_type {
-        CredentialType::UsernamePassword => {
-            Credential::new_username_password(
-                input.name.clone(),
-                input.username.ok_or("Username required for password credential")?,
-                input.password.ok_or("Password required for password credential")?,
-            )
-        },
-        _ => {
-            Credential::new_ssh_key(
-                input.name.clone(),
-                cred_type.clone(),
-                input.private_key.ok_or("Private key required for SSH key credential")?,
-                input.public_key,
-                input.passphrase.clone(),
-            )
-        }
-    };
-    
-    vault.add_credential(&credential).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
+    let vault_id = manager.get_selected_vault_id().ok_or("No vault selected")?;
+
+    let cred = db.add_credential(
+        vault_id,
+        &input.name,
+        &input.credential_type,
+        input.username.as_deref(),
+        input.password.as_deref(),
+        input.private_key.as_deref(),
+        input.public_key.as_deref(),
+        input.passphrase.as_deref(),
+    )?;
+
     Ok(CredentialInfo {
-        id: credential.id.to_string(),
-        name: credential.name,
-        credential_type: credential_type_to_string(&credential.credential_type),
-        has_passphrase: credential.passphrase.is_some(),
-        username: credential.username,
+        id: cred.id,
+        name: cred.name,
+        credential_type: cred.credential_type,
+        has_passphrase: cred.passphrase.is_some(),
+        username: cred.username,
     })
 }
 
 #[tauri::command]
 pub async fn delete_credential(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     credential_id: String,
 ) -> Result<(), String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let uuid = Uuid::parse_str(&credential_id).map_err(|e| e.to_string())?;
-    vault.delete_credential(uuid).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
-    Ok(())
+    db.delete_credential(&credential_id)
 }
 
 // ============ HOST-CREDENTIAL LINKING ============
 
 #[tauri::command]
 pub async fn get_host_credentials(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
 ) -> Result<Vec<(CredentialInfo, bool)>, String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    let linked = vault.get_host_credentials(uuid).map_err(|e| e.to_string())?;
-    
-    Ok(linked.into_iter().map(|(cred, is_default)| {
+    let linked = db.get_host_credentials(&host_id)?;
+
+    Ok(linked.into_iter().map(|(c, is_default)| {
         (CredentialInfo {
-            id: cred.id.to_string(),
-            name: cred.name.clone(),
-            credential_type: credential_type_to_string(&cred.credential_type),
-            has_passphrase: cred.passphrase.is_some(),
-            username: cred.username.clone(),
+            id: c.id,
+            name: c.name,
+            credential_type: c.credential_type,
+            has_passphrase: c.passphrase.is_some(),
+            username: c.username,
         }, is_default)
     }).collect())
 }
 
 #[tauri::command]
 pub async fn link_credential_to_host(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
     credential_id: String,
     is_default: bool,
 ) -> Result<(), String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let host_uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    let cred_uuid = Uuid::parse_str(&credential_id).map_err(|e| e.to_string())?;
-    
-    vault.link_credential_to_host(host_uuid, cred_uuid, is_default).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
-    Ok(())
+    db.link_credential_to_host(&host_id, &credential_id, is_default)
 }
 
 #[tauri::command]
 pub async fn unlink_credential_from_host(
-    vault_manager: State<'_, VaultManagerState>,
+    db: State<'_, DatabaseManagerState>,
     host_id: String,
     credential_id: String,
 ) -> Result<(), String> {
-    let manager = vault_manager.inner().lock().await;
-    let vault = manager.get_current_vault().ok_or("No vault selected".to_string())?;
-    
-    let host_uuid = Uuid::parse_str(&host_id).map_err(|e| e.to_string())?;
-    let cred_uuid = Uuid::parse_str(&credential_id).map_err(|e| e.to_string())?;
-    
-    vault.unlink_credential_from_host(host_uuid, cred_uuid).map_err(|e| e.to_string())?;
-    
-    // Save vault after modification
-    if let Some(selected_idx) = manager.get_selected_vault_index() {
-        let _ = manager.get_cached_vaults()[selected_idx].storage.save(vault);
-    }
-    
-    Ok(())
+    db.unlink_credential_from_host(&host_id, &credential_id)
 }
