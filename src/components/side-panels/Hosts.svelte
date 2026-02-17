@@ -20,7 +20,7 @@
     <div
       class="p-4 mb-2 border rounded-2xl hover:bg-accent transition-colors cursor-pointer flex items-center gap-2"
     >
-      <div class="aspect-square bg-red-700 p-2 rounded-lg">
+      <div class="aspect-square bg-primary/10 p-2 rounded-lg">
         <Server size={20} class="text-primary" />
       </div>
       <div class="flex flex-col gap-0.5">

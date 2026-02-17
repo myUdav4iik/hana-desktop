@@ -5,7 +5,7 @@
   type Variant = "primary" | "secondary" | "ghost";
 
   const variants = {
-    primary: "bg-primary text-primary-foreground hover:bg-primary/80 border border-primary",
+    primary: "bg-primary text-primary-foreground hover:bg-primary/80 border border-primary/20 shadow-[0_0_15px_-4px_var(--primary)]",
     secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-secondary",
     ghost: "bg-transparent hover:bg-accent border border-border/50",
   };
@@ -34,7 +34,7 @@
   {href}
   {disabled}
   class={cn(
-    "py-1 px-4 rounded-xl transition-colors cursor-pointer text-sm inline-flex items-center justify-center font-medium",
+    "py-1 px-4 rounded-xl transition-colors cursor-pointer text-sm inline-flex items-center justify-center font-medium outline-none focus:outline-none",
     variants[variant],
     className
   )}

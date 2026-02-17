@@ -14,7 +14,7 @@
 
   // Format description with @hana highlighting
   function formatDescription(desc: string): string {
-    return desc.replace(/@hana/g, '<span class="text-blue-400 font-medium">@hana</span>');
+    return desc.replace(/@hana/g, '<span class="text-primary font-medium">@hana</span>');
   }
 </script>
 
@@ -26,7 +26,7 @@
     <div class="flex items-start justify-between gap-3">
       <div class="flex-1">
         <div class="flex items-center gap-2">
-          <Sparkles class="size-3.5 text-blue-400" />
+          <Sparkles class="size-3.5 text-primary" />
           <span class="text-xs font-medium text-foreground">{setting.label}</span>
         </div>
         <p class="text-[10px] text-muted-foreground mt-1.5 leading-relaxed">

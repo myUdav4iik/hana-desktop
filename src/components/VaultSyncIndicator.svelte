@@ -8,7 +8,7 @@
   function getStatusColor(status: string) {
     switch (status) {
       case "syncing":
-        return "text-blue-400";
+        return "text-primary";
       case "conflict":
         return "text-yellow-400";
       case "error":

@@ -76,7 +76,7 @@
 
   <!-- Animated blue bar indicator -->
   <div
-    class="absolute bottom-0 h-0.5 bg-blue-500 rounded-full transition-all duration-300 ease-out z-10"
+    class="absolute bottom-0 h-0.5 bg-primary rounded-full transition-all duration-300 ease-out z-10"
     style="left: {blueBarPosition.left}px; width: {blueBarPosition.width}px;"
   ></div>
 

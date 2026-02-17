@@ -541,7 +541,7 @@
     />
   {:else if tab.internalState?.currentView === "terminal" || tab.internalState?.currentView === "local-terminal"}
     <!-- Terminal view (SSH or Local) -->
-    <div class="h-full relative flex flex-col bg-[#1f1f1f] overflow-hidden">
+    <div class="h-full relative flex flex-col bg-background overflow-hidden">
       <!-- AI control indicator popup -->
       <div
         class="blur-lg absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none"
@@ -559,10 +559,10 @@
         class:pointer-events-none={!isAIExecuting}
       >
         <div
-          class="flex items-center gap-2 px-3 py-1.5 bg-blue-500/20 backdrop-blur-sm border border-blue-500/30 rounded-full"
+          class="flex items-center gap-2 px-3 py-1.5 bg-primary/20 backdrop-blur-sm border border-primary/30 rounded-full"
         >
           <Logo class="size-4" foreground="hsl(217 91% 70%)" />
-          <span class="text-xs text-blue-300 font-medium"
+          <span class="text-xs text-primary font-medium"
             >Hana is controlling the terminal</span
           >
         </div>
@@ -833,19 +833,19 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: #1f1f1f;
+    background: var(--background);
   }
   .terminal-container :global(.xterm) {
     height: 100%;
     width: 100%;
-    background: #1f1f1f;
+    background: var(--background);
   }
   .terminal-container :global(.xterm-viewport) {
     overflow-y: auto !important;
-    background: #1f1f1f !important;
+    background: var(--background) !important;
   }
   .terminal-container :global(.xterm-screen) {
-    background: #1f1f1f;
+    background: var(--background);
   }
   .terminal-container :global(.xterm-viewport::-webkit-scrollbar) {
     width: 8px;

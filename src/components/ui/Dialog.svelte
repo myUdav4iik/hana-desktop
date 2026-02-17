@@ -105,14 +105,14 @@
             transition:flyAndScale={{ start: 0.96, duration: 200, y: 0 }}
             class={cn(
               "fixed left-[50%] top-[50%] z-50 translate-x-[-50%] translate-y-[-50%] w-[calc(100%-2rem)] outline-none",
-              "bg-[#1e1e1e] border border-[#333] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]",
+              "bg-dialog border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]",
               sizeClasses[size],
               className
             )}
           >
             <!-- Header -->
             <div
-              class="flex items-center justify-between px-6 py-4 border-b border-[#333]"
+              class="flex items-center justify-between px-6 py-4 border-b border-border"
             >
               <Dialog.Title
                 class="text-lg font-semibold text-white tracking-tight"
@@ -120,7 +120,7 @@
                 {title}
               </Dialog.Title>
               <Dialog.Close
-                class="text-gray-400 hover:text-white hover:bg-[#333] transition-all p-1.5 rounded-md cursor-pointer flex items-center justify-center"
+                class="text-gray-400 hover:text-white hover:bg-muted transition-all p-1.5 rounded-md cursor-pointer flex items-center justify-center"
               >
                 <X size={18} />
               </Dialog.Close>
@@ -134,7 +134,7 @@
             <!-- Footer -->
             {#if footer}
               <div
-                class="px-6 py-4 bg-[#252525] border-t border-[#333] flex justify-end gap-3"
+                class="px-6 py-4 bg-accent border-t border-border flex justify-end gap-3"
               >
                 {@render footer()}
               </div>

@@ -1214,7 +1214,7 @@
 				<div class="flex items-center gap-1.5 mb-1">
 					{#if msg.role === 'assistant'}
 						{#if msg.isCustomModel && !msg.isSystemMessage}
-							<Globe class="size-3 text-blue-400" />
+							<Globe class="size-3 text-primary" />
 						{:else}
 							<Logo class="size-3" />
 						{/if}
@@ -1377,9 +1377,9 @@
 										>
 											<div class="flex-1">
 												<div class="flex items-center gap-2">
-													<Globe class="size-3.5 text-blue-400" />
+													<Globe class="size-3.5 text-primary" />
 													<span class="text-xs font-medium">{model.name}</span>
-													<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400">BYOK</span>
+													<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-primary/20 text-primary">BYOK</span>
 												</div>
 												<p class="text-[10px] text-muted-foreground mt-1 leading-relaxed truncate">{model.model}</p>
 											</div>
@@ -1550,8 +1550,8 @@
 		<div class="p-5 max-w-sm w-full">
 			<!-- Header with icon -->
 			<div class="flex items-center gap-3 mb-4">
-				<div class="size-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-					<Globe class="size-5 text-blue-400" />
+				<div class="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
+					<Globe class="size-5 text-primary" />
 				</div>
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-medium text-foreground">Open External Link</p>

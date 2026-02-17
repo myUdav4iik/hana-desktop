@@ -93,7 +93,7 @@
 
   {#if isOpen}
     <div
-      class="absolute z-50 w-full mt-1 bg-[#1a1a1a] border border-white/10 rounded-lg shadow-xl overflow-hidden"
+      class="absolute z-50 w-full mt-1 bg-dialog border border-white/10 rounded-lg shadow-xl overflow-hidden"
       transition:slide={{ duration: 120, easing: cubicOut }}
     >
       {#each options as option, i}

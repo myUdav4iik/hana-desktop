@@ -191,7 +191,7 @@
       <Lock size={10} class="shrink-0 text-muted-foreground" />
     {:else}
       <div
-        class="w-1.5 h-1.5 rounded-full shrink-0 bg-muted-foreground"
+        class="w-1.5 h-1.5 rounded-full shrink-0 bg-primary"
       ></div>
     {/if}
     <span
@@ -209,7 +209,7 @@
 
   {#if isOpen}
     <div
-      class="absolute top-[calc(100%+8px)] left-0 min-w-[280px] bg-[#1f1f1f] border border-border rounded-xl shadow-[0_20px_25px_-5px_rgba(0,0,0,0.3),0_10px_10px_-5px_rgba(0,0,0,0.2)] z-[1000] animate-in fade-in slide-in-from-top-2 duration-150"
+      class="absolute top-[calc(100%+8px)] left-0 min-w-[280px] bg-accent border border-border rounded-xl shadow-[0_20px_25px_-5px_rgba(0,0,0,0.3),0_10px_10px_-5px_rgba(0,0,0,0.2)] z-[1000] animate-in fade-in slide-in-from-top-2 duration-150"
     >
       <div class="px-4 py-3 border-b border-border">
         <span

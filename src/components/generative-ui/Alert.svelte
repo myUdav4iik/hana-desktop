@@ -11,10 +11,10 @@
   const config = {
     info: {
       icon: Info,
-      bg: 'bg-blue-500/10',
-      border: 'border-blue-500/30',
-      iconColor: 'text-blue-400',
-      titleColor: 'text-blue-300',
+      bg: 'bg-primary/10',
+      border: 'border-primary/30',
+      iconColor: 'text-primary',
+      titleColor: 'text-primary',
     },
     warning: {
       icon: AlertTriangle,

@@ -160,7 +160,7 @@
         <CircleCheck size={14} />
       </div>
     {:else}
-      <div class="text-blue-400 bg-blue-400/10 p-1.5 rounded-full">
+      <div class="text-primary bg-primary/10 p-1.5 rounded-full">
         <Info size={14} />
       </div>
     {/if}
@@ -182,7 +182,7 @@
         <!-- TODO: Debate whether this badge is necessary -->
         {#if !notification.read}
           <div
-            class="absolute -left-3 size-1.5 top-1 rounded-full bg-blue-500"
+            class="absolute -left-3 size-1.5 top-1 rounded-full bg-primary"
           ></div>
         {/if}
         {new Date(notification.timestamp).toLocaleTimeString([], {

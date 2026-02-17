@@ -118,7 +118,7 @@
       <div class="flex items-baseline gap-2">
           <span class="font-semibold ml-1 text-lg">Notifications</span>
           {#if unreadCount > 0}
-            <span class="text-xs font-bold text-blue-400">{unreadCount} new</span>
+            <span class="text-xs font-bold text-primary">{unreadCount} new</span>
           {/if}
       </div>
     </div>
@@ -171,8 +171,8 @@
           {#if unreadCount > 0}
               <div class="absolute -top-1 -right-1 z-10">
                 <span class="relative flex size-2">
-                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-500 opacity-75"></span>
-                  <span class="relative inline-flex rounded-full size-2 bg-blue-500"></span>
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                  <span class="relative inline-flex rounded-full size-2 bg-primary"></span>
                 </span>
               </div>
           {/if}

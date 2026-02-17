@@ -135,7 +135,7 @@
     {#each models as model (model.id)}
       {#if editingModelId === model.id}
         <!-- Edit form -->
-        <div class="p-3 border border-blue-500/30 rounded-lg bg-blue-500/5 space-y-3" transition:slide={{ duration: 150 }}>
+        <div class="p-3 border border-primary/30 rounded-lg bg-primary/5 space-y-3" transition:slide={{ duration: 150 }}>
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-foreground">Edit Model</span>
             <button onclick={cancelEdit} class="text-[10px] text-muted-foreground hover:text-foreground transition-colors">Cancel</button>
@@ -175,7 +175,7 @@
           <div class="flex items-start justify-between gap-2">
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <Globe class="size-3.5 text-blue-400 shrink-0" />
+                <Globe class="size-3.5 text-primary shrink-0" />
                 <span class="text-xs font-medium text-foreground truncate">{model.name}</span>
               </div>
               <p class="text-[10px] text-muted-foreground mt-1 truncate ml-5.5">{model.model}</p>

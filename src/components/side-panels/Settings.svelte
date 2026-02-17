@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Settings as SettingsIcon, Search, RotateCcw, Sparkles } from "@lucide/svelte";
+  import { Settings as SettingsIcon, Search, RotateCcw, Sparkles, Palette } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { appSettingsState, SETTINGS_DEFINITIONS, type SettingDefinition } from "../../states/settings.svelte";
   import SettingItem from "./settings/SettingItem.svelte";
   import CustomModelsEditor from "./settings/CustomModelsEditor.svelte";
+  import Appearance from "./settings/Appearance.svelte";
 
   let { isPinned = false }: { isPinned?: boolean } = $props();
 
@@ -37,6 +38,13 @@
     return ['assistant', 'models', 'custom', 'api', 'openai', 'claude'].some(k => k.includes(q) || q.includes(k));
   });
 
+  // Check if appearance section matches search
+  let showAppearanceSection = $derived(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    return ['appearance', 'theme', 'color', 'accent', 'dark', 'palette'].some(k => k.includes(q) || q.includes(k));
+  });
+
   // Category icons
   const categoryIcons: Record<string, typeof SettingsIcon> = {
     'Terminal': Sparkles,
@@ -59,6 +67,11 @@
 
   <!-- Content -->
   <div class="flex-1 overflow-y-auto p-5 space-y-6">
+    <!-- Appearance section -->
+    {#if showAppearanceSection()}
+      <Appearance />
+    {/if}
+
     <!-- Grouped settings -->
     {#each Object.entries(groupedSettings()) as [category, settings] (category)}
       {@const Icon = categoryIcons[category] ?? SettingsIcon}
@@ -74,7 +87,7 @@
     {/each}
 
     <!-- No results -->
-    {#if Object.keys(groupedSettings()).length === 0 && !showModelsSection()}
+    {#if Object.keys(groupedSettings()).length === 0 && !showModelsSection() && !showAppearanceSection()}
       <div class="flex flex-col items-center justify-center py-8 text-center" in:fade={{ duration: 100 }}>
         <Search class="size-6 text-muted-foreground/20 mb-2" />
         <p class="text-xs text-muted-foreground">No settings found for "{searchQuery}"</p>
